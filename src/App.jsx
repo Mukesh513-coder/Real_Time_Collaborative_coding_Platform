@@ -193,7 +193,7 @@ function Workspace({ email, onSignOut }) {
       <header className="workspace-topbar">
         <a className="workspace-brand" href="#workspace" aria-label="PairSpace workspace">
           <Mark small />
-          <span>pairspace</span>
+          <span>CodeShare</span>
         </a>
         <span className="workspace-divider" />
         <button className="project-switcher" type="button">
