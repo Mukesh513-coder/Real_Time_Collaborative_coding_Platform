@@ -111,12 +111,245 @@ function EditorPreview() {
   );
 }
 
+const workspaceFiles = [
+  {
+    name: "App.jsx",
+    type: "jsx",
+    code: `import { useState } from "react";
+
+export default function App() {
+  const [message, setMessage] = useState("Hello, team!");
+
+  return (
+    <main className="app">
+      <header className="hero">
+        <span className="eyebrow">YOUR NEXT BIG IDEA</span>
+        <h1>{message}</h1>
+        <p>Made better by building it together.</p>
+        <button onClick={() => setMessage("Let's build something great.")}>
+          Get started
+        </button>
+      </header>
+    </main>
+  );
+}`,
+  },
+  {
+    name: "styles.css",
+    type: "css",
+    code: `:root {
+  font-family: Inter, sans-serif;
+  color: #242135;
+  background: #f7f5ff;
+}
+
+.hero {
+  display: grid;
+  min-height: 80vh;
+  place-content: center;
+  text-align: center;
+}
+
+.hero h1 {
+  color: #7458df;
+  font-size: clamp(2.5rem, 8vw, 5rem);
+}`,
+  },
+  {
+    name: "README.md",
+    type: "md",
+    code: `# A little something, together
+
+Welcome to your PairSpace project.
+
+## Getting started
+
+1. Make this space yours.
+2. Invite your collaborators.
+3. Build something great.
+
+> Great things are rarely built alone.`,
+  },
+];
+
+function Workspace({ email, onSignOut }) {
+  const [activeFile, setActiveFile] = useState(workspaceFiles[0].name);
+  const [fileContents, setFileContents] = useState(() =>
+    Object.fromEntries(workspaceFiles.map((file) => [file.name, file.code])),
+  );
+  const [terminalOpen, setTerminalOpen] = useState(true);
+  const [runMessage, setRunMessage] = useState("Ready when you are.");
+  const [workspaceNotice, setWorkspaceNotice] = useState("");
+
+  const selectedFile = workspaceFiles.find((file) => file.name === activeFile);
+  const lines = fileContents[activeFile].split("\n").length;
+
+  function inviteCollaborator() {
+    setWorkspaceNotice("Live invitations are available when a collaboration backend is connected.");
+  }
+
+  return (
+    <main className="workspace-shell">
+      <header className="workspace-topbar">
+        <a className="workspace-brand" href="#workspace" aria-label="PairSpace workspace">
+          <Mark small />
+          <span>pairspace</span>
+        </a>
+        <span className="workspace-divider" />
+        <button className="project-switcher" type="button">
+          <span className="project-icon">P</span>
+          <span>my-first-project</span>
+          <span className="chevron">⌄</span>
+        </button>
+        <div className="topbar-spacer" />
+        <div className="workspace-presence">
+          <span className="presence-dot" />
+          <span className="presence-label">Your workspace</span>
+          <div className="workspace-avatars" aria-label="You are the only collaborator in this preview">
+            <span className="presence-avatar current-avatar">{(email?.[0] || "Y").toUpperCase()}</span>
+            <span className="presence-avatar add-avatar" title="Invite a collaborator">+</span>
+          </div>
+        </div>
+        <button className="invite-button" onClick={inviteCollaborator} type="button">Invite</button>
+        <button className="profile-button" onClick={onSignOut} title="Sign out" type="button">
+          {(email?.[0] || "Y").toUpperCase()}
+        </button>
+      </header>
+
+      <div className="workspace-main">
+        <aside className="file-sidebar">
+          <div className="sidebar-heading">
+            <span>EXPLORER</span>
+            <button type="button" aria-label="More explorer options">···</button>
+          </div>
+          <button className="project-folder" type="button">
+            <span className="folder-caret">⌄</span>
+            <span className="folder-icon">▰</span>
+            <span>MY-FIRST-PROJECT</span>
+          </button>
+          <div className="file-list">
+            {workspaceFiles.map((file) => (
+              <button
+                className={`file-item${activeFile === file.name ? " active" : ""}`}
+                key={file.name}
+                onClick={() => setActiveFile(file.name)}
+                type="button"
+              >
+                <span className={`file-type file-type-${file.type}`}>{file.type === "jsx" ? "JS" : file.type === "css" ? "#" : "M"}</span>
+                <span>{file.name}</span>
+                {file.name !== activeFile && <span className="file-dot" />}
+              </button>
+            ))}
+          </div>
+          <div className="sidebar-bottom">
+            <span className="sidebar-user-avatar">{(email?.[0] || "Y").toUpperCase()}</span>
+            <span className="sidebar-user-details"><b>{email?.split("@")[0] || "you"}</b><small>Personal workspace</small></span>
+            <span className="sidebar-online" />
+          </div>
+        </aside>
+
+        <section className="editor-column">
+          <div className="editor-tabs">
+            {workspaceFiles.filter((file) => file.name === activeFile).map((file) => (
+              <div className="editor-tab active" key={file.name}>
+                <span className={`file-type file-type-${file.type}`}>{file.type === "jsx" ? "JS" : file.type === "css" ? "#" : "M"}</span>
+                {file.name}
+                <span className="tab-unsaved" title="Local demo changes are kept until you leave this page">●</span>
+              </div>
+            ))}
+            <div className="editor-tab-spacer" />
+            <span className="branch-label"><span>⑂</span> main</span>
+          </div>
+          <div className="editor-breadcrumb"><span>my-first-project</span><span>/</span><b>{selectedFile.name}</b></div>
+          <div className="code-editor">
+            <div className="line-numbers" aria-hidden="true">
+              {Array.from({ length: lines }, (_, index) => <span key={index}>{index + 1}</span>)}
+            </div>
+            <textarea
+              aria-label={`Edit ${selectedFile.name}`}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck="false"
+              value={fileContents[activeFile]}
+              onChange={(event) => setFileContents((current) => ({ ...current, [activeFile]: event.target.value }))}
+            />
+          </div>
+          {terminalOpen && (
+            <section className="terminal-panel">
+              <div className="terminal-tabs">
+                <span className="terminal-tab-active">TERMINAL</span>
+                <span>OUTPUT</span>
+                <button onClick={() => setTerminalOpen(false)} type="button" aria-label="Close terminal">×</button>
+              </div>
+              <div className="terminal-content">
+                <p><span className="terminal-prompt">➜</span> <b>my-first-project</b> <span className="terminal-branch">(main)</span></p>
+                <p className="terminal-output">{runMessage}</p>
+                <p><span className="terminal-prompt">➜</span> <span className="terminal-cursor" /></p>
+              </div>
+            </section>
+          )}
+          <footer className="editor-statusbar">
+            <span>⑂ main</span>
+            <span>0 errors&nbsp; · &nbsp;0 warnings</span>
+            <span className="statusbar-spacer" />
+            <span>{selectedFile.type === "jsx" ? "JavaScript JSX" : selectedFile.type === "css" ? "CSS" : "Markdown"}</span>
+            <span>UTF-8</span>
+            <button onClick={() => setTerminalOpen((open) => !open)} type="button">{terminalOpen ? "Hide terminal" : "Show terminal"}</button>
+          </footer>
+        </section>
+
+        <aside className="collab-sidebar">
+          <div className="collab-heading">
+            <div><span className="collab-heading-icon">◉</span><b>Team space</b></div>
+            <span className="preview-tag">PREVIEW</span>
+          </div>
+          <div className="collab-card">
+            <div className="collab-card-title"><span>✦</span><b>Build together</b></div>
+            <p>This space is ready for your team. Invite people to brainstorm, edit code, and ship together.</p>
+            <button onClick={inviteCollaborator} type="button">Invite your team <span>→</span></button>
+          </div>
+          <div className="members-heading"><span>IN THIS WORKSPACE</span><span>1</span></div>
+          <div className="member-row">
+            <span className="member-avatar current-avatar">{(email?.[0] || "Y").toUpperCase()}</span>
+            <span className="member-details"><b>{email?.split("@")[0] || "you"}</b><small>{email || "Signed in"}</small></span>
+            <span className="member-online" title="Online" />
+          </div>
+          <button className="add-member-row" onClick={inviteCollaborator} type="button"><span>+</span> Add a teammate</button>
+          <div className="activity-section">
+            <div className="members-heading"><span>RECENT ACTIVITY</span><span>···</span></div>
+            <div className="activity-empty"><span>✧</span><p>Your team's activity will show up here.</p></div>
+          </div>
+          {workspaceNotice && <p className="workspace-notice" role="status">{workspaceNotice}</p>}
+          <div className="collab-sidebar-bottom"><span>⌘</span> All changes stay in this browser preview.</div>
+        </aside>
+      </div>
+      <div className="workspace-actionbar">
+        <div className="actionbar-hint"><span className="sparkle-small">✦</span> Your code, your space. Start building.</div>
+        <div className="actionbar-buttons">
+          <button className="share-button" onClick={inviteCollaborator} type="button">Share</button>
+          <button className="run-button" onClick={() => {
+            setTerminalOpen(true);
+            setRunMessage("Preview only — connect a code runtime to execute this project.");
+          }} type="button"><span>▶</span> Run</button>
+        </div>
+      </div>
+    </main>
+  );
+}
+
 function App() {
   const [mode, setMode] = useState("login");
   const [showPassword, setShowPassword] = useState(false);
   const [notice, setNotice] = useState("");
+  const [signedIn, setSignedIn] = useState(false);
+  const [activeEmail, setActiveEmail] = useState("");
 
   const isSignup = mode === "signup";
+
+  if (signedIn) {
+    return <Workspace email={activeEmail} onSignOut={() => setSignedIn(false)} />;
+  }
 
   function changeMode(nextMode) {
     setMode(nextMode);
@@ -125,7 +358,8 @@ function App() {
 
   function handleSubmit(event) {
     event.preventDefault();
-    setNotice("Your form is ready. Connect an authentication provider to continue.");
+    setActiveEmail(new FormData(event.currentTarget).get("email")?.toString() || "");
+    setSignedIn(true);
   }
 
   return (

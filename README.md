@@ -1,6 +1,6 @@
 # PairSpace
 
-A responsive React frontend for a real-time collaborative coding platform, starting with a sign-in and account-creation experience. The workspace preview is illustrative; authentication, live sessions, code execution, and persistence are not connected to a backend yet.
+A responsive React frontend for a real-time collaborative coding platform. Sign in to open a starter coding workspace with editable sample files, a terminal panel, project navigation, and collaboration UI. Authentication, live sessions, code execution, and persistence are not connected to a backend yet.
 
 ## Requirements
 
@@ -34,8 +34,8 @@ npm run preview
 | `package-lock.json` | Exact dependency versions for repeatable npm installs. |
 | `vite.config.js` | Vite configuration with the official React plugin. |
 | `src/main.jsx` | React entry point; mounts the app and imports the global stylesheet. |
-| `src/App.jsx` | Login and account-creation form, password visibility toggle, form validation, and frontend-only submission feedback. Also contains the illustrative collaborative editor preview and inline icons. |
-| `src/styles.css` | Responsive page layout, typography, editor mockup, form states, focus styles, and mobile breakpoints. |
+| `src/App.jsx` | Login and account-creation form, password visibility toggle, form validation, post-login code workspace with editable sample files, terminal/run feedback, team panel, and illustrative editor preview. |
+| `src/styles.css` | Responsive login and coding workspace layouts, typography, editor mockup, form states, focus styles, and mobile breakpoints. |
 | `src/` | Application source directory containing the React entry point, page component, and styles. |
 | `dist/` | Generated production assets created by `npm run build`; excluded from Git. |
 | `node_modules/` | Locally installed npm dependencies; excluded from Git. |
@@ -45,5 +45,8 @@ npm run preview
 - Switch between sign-in and create-account modes.
 - Validate required email and password fields in the browser.
 - Toggle password visibility and show an explicit notice when a form is submitted.
-- Display a responsive, illustrative collaborative coding workspace.
+- Open the coding workspace after submitting the sign-in or account-creation form.
+- Edit the starter `App.jsx`, `styles.css`, and `README.md` files in the browser preview and switch between them.
+- Toggle the terminal, see preview-only run feedback, and explore the team panel.
 - No credentials are sent or stored. Connect an authentication provider before using this as a real login.
+- The editor content is held in page memory only. Add a backend for real-time collaboration, persistence, invitations, and code execution.
