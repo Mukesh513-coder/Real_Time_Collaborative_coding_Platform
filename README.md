@@ -29,6 +29,7 @@ npm run preview
 | --- | --- |
 | `.gitignore` | Excludes installed dependencies, build output, and local environment files from version control. |
 | `README.md` | Project overview, setup and build instructions, file inventory, and current feature scope. |
+| `LICENSE` | MIT License for use, modification, and distribution of this project. |
 | `index.html` | Browser document shell, responsive viewport, theme color, and app mount element. |
 | `package.json` | Project metadata, React/Vite dependencies, and npm scripts for development, production builds, and preview. |
 | `package-lock.json` | Exact dependency versions for repeatable npm installs. |
@@ -50,3 +51,7 @@ npm run preview
 - Toggle the terminal, see preview-only run feedback, and explore the team panel.
 - No credentials are sent or stored. Connect an authentication provider before using this as a real login.
 - The editor content is held in page memory only. Add a backend for real-time collaboration, persistence, invitations, and code execution.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
