@@ -13,11 +13,14 @@ const requiredEnvironment = ["MYSQL_HOST", "MYSQL_USER", "MYSQL_DATABASE", "MONG
 const missingEnvironment = requiredEnvironment.filter((name) => !process.env[name]);
 
 if (missingEnvironment.length > 0) {
-  throw new Error(`Missing required environment variables: ${missingEnvironment.join(", ")}`);
+  throw new Error(
+    `Missing required environment variables: ${missingEnvironment.join(", ")}. ` +
+    "Copy .env.example to .env, set the MySQL and MongoDB connection values, and restart the API.",
+  );
 }
 
 if (process.env.SESSION_SECRET.length < 32) {
-  throw new Error("SESSION_SECRET must contain at least 32 characters.");
+  throw new Error("SESSION_SECRET must contain at least 32 characters. Generate a random secret and set it in .env.");
 }
 
 const production = process.env.NODE_ENV === "production";

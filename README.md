@@ -22,7 +22,13 @@ CREATE USER 'codeshare_app'@'localhost' IDENTIFIED BY 'replace_with_a_strong_pas
 GRANT SELECT, INSERT, UPDATE, DELETE ON codeshare.* TO 'codeshare_app'@'localhost';
 ```
 
-Copy `.env.example` to `.env` and set `MYSQL_USER`, `MYSQL_PASSWORD`, and a unique random `SESSION_SECRET` of at least 32 characters. Keep `.env` private and never commit real credentials.
+Copy `.env.example` to `.env` and set `MYSQL_USER`, `MYSQL_PASSWORD`, and a unique random `SESSION_SECRET` of at least 32 characters. In PowerShell, use `Copy-Item .env.example .env`. Generate a secret with:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
+```
+
+Set `MONGODB_URI` to your running local MongoDB or Atlas connection string. Keep `.env` private and never commit real credentials. The API checks its database connections before it starts and prints a configuration error if either database is unavailable.
 
 ## Run locally
 
