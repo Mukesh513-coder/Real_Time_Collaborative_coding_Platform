@@ -47,6 +47,13 @@ function Icon({ name, size = 18 }) {
       </svg>
     );
   }
+  if (name === "close") {
+    return (
+      <svg {...common}>
+        <path d="m18 6-12 12M6 6l12 12" />
+      </svg>
+    );
+  }
   if (name === "spark") {
     return (
       <svg {...common}>
@@ -698,7 +705,9 @@ function Workspace({ email, onSignOut }) {
             }}
             role="dialog"
           >
-            <button aria-label="Close new file dialog" className="invite-dialog-close" onClick={() => setFileDialogOpen(false)} type="button">×</button>
+            <button aria-label="Cancel file creation" className="invite-dialog-close" onClick={() => setFileDialogOpen(false)} type="button">
+              <Icon name="close" size={15} />
+            </button>
             <div className="invite-dialog-icon">＋</div>
             <h2 id="file-dialog-title">Create a file</h2>
             <p id="file-dialog-description">Add source files in any language. Choose a common language or use a custom extension.</p>
@@ -734,7 +743,9 @@ function Workspace({ email, onSignOut }) {
               )}
               {fileError && <p className="invite-error" role="alert">{fileError}</p>}
               <div className="invite-dialog-actions">
-                <button className="invite-cancel-button" onClick={() => setFileDialogOpen(false)} type="button">Cancel</button>
+                <button className="invite-cancel-button" onClick={() => setFileDialogOpen(false)} type="button">
+                  <Icon name="close" size={13} /> Cancel
+                </button>
                 <button className="invite-submit-button" type="submit">Create file</button>
               </div>
             </form>
