@@ -1044,6 +1044,18 @@ h1 span {
   color: #aaa7ba;
 }
 
+.workspace-avatars .add-avatar {
+  padding: 0;
+  border: 2px solid #171822;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.invitee-avatar {
+  background: #4b806c;
+  color: #e2ffed;
+}
+
 .invite-button,
 .share-button {
   height: 30px;
@@ -1580,6 +1592,29 @@ h1 span {
   height: 6px;
 }
 
+.pending-invites {
+  margin-top: 15px;
+  padding-top: 1px;
+  border-top: 1px solid #292a38;
+}
+
+.pending-invites .members-heading {
+  margin-top: 13px;
+}
+
+.pending-member {
+  margin-top: 10px;
+}
+
+.pending-badge {
+  padding: 3px 5px;
+  border: 1px solid #51466e;
+  border-radius: 4px;
+  color: #c1adef;
+  font-family: "DM Mono", monospace;
+  font-size: 7px;
+}
+
 .add-member-row {
   display: flex;
   align-items: center;
@@ -1643,6 +1678,156 @@ h1 span {
   border-radius: 5px;
   background: #28243a;
   color: #c9baf4;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.invite-dialog-backdrop {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 8, 14, .7);
+  backdrop-filter: blur(4px);
+}
+
+.invite-dialog {
+  position: relative;
+  width: min(100%, 410px);
+  padding: 26px;
+  border: 1px solid #393547;
+  border-radius: 11px;
+  background: #1b1b27;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .45);
+  color: #e4e1ee;
+}
+
+.invite-dialog-close {
+  position: absolute;
+  top: 13px;
+  right: 14px;
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #aaa7b7;
+  cursor: pointer;
+  font-size: 20px;
+}
+
+.invite-dialog-close:hover {
+  background: #2b2a37;
+  color: #fff;
+}
+
+.invite-dialog-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid #50436d;
+  border-radius: 9px;
+  background: #302841;
+  color: #c2a9ff;
+  font-size: 22px;
+}
+
+.invite-dialog h2 {
+  margin: 17px 0 7px;
+  color: #f0edf8;
+  font-family: Manrope, sans-serif;
+  font-size: 19px;
+  letter-spacing: -.4px;
+}
+
+.invite-dialog > p {
+  margin: 0 0 21px;
+  color: #a4a1b1;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.invite-dialog form label {
+  display: block;
+  margin-bottom: 7px;
+  color: #d3d0df;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.invite-dialog form input {
+  width: 100%;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid #41404e;
+  border-radius: 5px;
+  outline: 0;
+  background: #13141d;
+  color: #edeaf5;
+  font-size: 11px;
+}
+
+.invite-dialog form input::placeholder {
+  color: #716f7f;
+}
+
+.invite-dialog form input:focus {
+  border-color: #9279e1;
+  box-shadow: 0 0 0 3px rgba(156,131,255,.13);
+}
+
+.invite-error {
+  margin: 8px 0 0;
+  color: #ff9aab;
+  font-size: 10px;
+}
+
+.invite-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.invite-dialog-actions button {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.invite-cancel-button {
+  border: 1px solid #454351;
+  background: transparent;
+  color: #c1becc;
+}
+
+.invite-cancel-button:hover {
+  background: #282733;
+}
+
+.invite-submit-button {
+  border: 1px solid #806cda;
+  background: #705bd0;
+  color: white;
+}
+
+.invite-submit-button:hover {
+  background: #806be0;
+}
+
+.invite-preview-note {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid #30303d;
+  color: #898696;
   font-size: 9px;
   line-height: 1.5;
 }

@@ -180,12 +180,44 @@ function Workspace({ email, onSignOut }) {
   const [terminalOpen, setTerminalOpen] = useState(true);
   const [runMessage, setRunMessage] = useState("Ready when you are.");
   const [workspaceNotice, setWorkspaceNotice] = useState("");
+  const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteError, setInviteError] = useState("");
+  const [invitees, setInvitees] = useState([]);
 
   const selectedFile = workspaceFiles.find((file) => file.name === activeFile);
   const lines = fileContents[activeFile].split("\n").length;
 
   function inviteCollaborator() {
-    setWorkspaceNotice("Live invitations are available when a collaboration backend is connected.");
+    setInviteEmail("");
+    setInviteError("");
+    setWorkspaceNotice("");
+    setInviteDialogOpen(true);
+  }
+
+  function addInvitee(address) {
+    const normalizedEmail = address.trim().toLowerCase();
+
+    if (normalizedEmail === email?.trim().toLowerCase()) {
+      setInviteError("That email is already in this workspace.");
+      return;
+    }
+
+    if (invitees.some((invitee) => invitee.email === normalizedEmail)) {
+      setInviteError("That person is already on the invite list.");
+      return;
+    }
+
+    setInvitees((current) => [...current, { email: normalizedEmail }]);
+    setInviteDialogOpen(false);
+    setInviteEmail("");
+    setInviteError("");
+    setWorkspaceNotice(`${normalizedEmail} was added to pending invites in this preview.`);
+  }
+
+  function handleInviteSubmit(event) {
+    event.preventDefault();
+    addInvitee(inviteEmail);
   }
 
   return (
@@ -205,9 +237,14 @@ function Workspace({ email, onSignOut }) {
         <div className="workspace-presence">
           <span className="presence-dot" />
           <span className="presence-label">Your workspace</span>
-          <div className="workspace-avatars" aria-label="You are the only collaborator in this preview">
+          <div className="workspace-avatars" aria-label={`You and ${invitees.length} pending invite${invitees.length === 1 ? "" : "s"}`}>
             <span className="presence-avatar current-avatar">{(email?.[0] || "Y").toUpperCase()}</span>
-            <span className="presence-avatar add-avatar" title="Invite a collaborator">+</span>
+            {invitees.map((invitee) => (
+              <span className="presence-avatar invitee-avatar" key={invitee.email} title={`${invitee.email} (pending)`}>
+                {invitee.email[0].toUpperCase()}
+              </span>
+            ))}
+            <button className="presence-avatar add-avatar" onClick={inviteCollaborator} title="Invite a collaborator" type="button">+</button>
           </div>
         </div>
         <button className="invite-button" onClick={inviteCollaborator} type="button">Invite</button>
@@ -316,6 +353,18 @@ function Workspace({ email, onSignOut }) {
             <span className="member-online" title="Online" />
           </div>
           <button className="add-member-row" onClick={inviteCollaborator} type="button"><span>+</span> Add a teammate</button>
+          {invitees.length > 0 && (
+            <section className="pending-invites">
+              <div className="members-heading"><span>PENDING INVITES</span><span>{invitees.length}</span></div>
+              {invitees.map((invitee) => (
+                <div className="member-row pending-member" key={invitee.email}>
+                  <span className="member-avatar invitee-avatar">{invitee.email[0].toUpperCase()}</span>
+                  <span className="member-details"><b>{invitee.email.split("@")[0]}</b><small>{invitee.email}</small></span>
+                  <span className="pending-badge">Pending</span>
+                </div>
+              ))}
+            </section>
+          )}
           <div className="activity-section">
             <div className="members-heading"><span>RECENT ACTIVITY</span><span>···</span></div>
             <div className="activity-empty"><span>✧</span><p>Your team's activity will show up here.</p></div>
@@ -334,6 +383,59 @@ function Workspace({ email, onSignOut }) {
           }} type="button"><span>▶</span> Run</button>
         </div>
       </div>
+      {inviteDialogOpen && (
+        <div
+          className="invite-dialog-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setInviteDialogOpen(false);
+          }}
+        >
+          <section
+            aria-describedby="invite-dialog-description"
+            aria-labelledby="invite-dialog-title"
+            aria-modal="true"
+            className="invite-dialog"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setInviteDialogOpen(false);
+            }}
+            role="dialog"
+          >
+            <button
+              aria-label="Close invite dialog"
+              className="invite-dialog-close"
+              onClick={() => setInviteDialogOpen(false)}
+              type="button"
+            >
+              ×
+            </button>
+            <div className="invite-dialog-icon">＋</div>
+            <h2 id="invite-dialog-title">Invite a teammate</h2>
+            <p id="invite-dialog-description">Add someone to this workspace. They’ll appear in your pending invite list.</p>
+            <form onSubmit={handleInviteSubmit}>
+              <label htmlFor="invite-email">Email address</label>
+              <input
+                autoComplete="email"
+                autoFocus
+                id="invite-email"
+                onChange={(event) => {
+                  setInviteEmail(event.target.value);
+                  setInviteError("");
+                }}
+                placeholder="teammate@company.com"
+                required
+                type="email"
+                value={inviteEmail}
+              />
+              {inviteError && <p className="invite-error" role="alert">{inviteError}</p>}
+              <div className="invite-dialog-actions">
+                <button className="invite-cancel-button" onClick={() => setInviteDialogOpen(false)} type="button">Cancel</button>
+                <button className="invite-submit-button" type="submit">Add to invite list</button>
+              </div>
+            </form>
+            <div className="invite-preview-note">Preview only — invitations aren’t sent until a collaboration service is connected.</div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }

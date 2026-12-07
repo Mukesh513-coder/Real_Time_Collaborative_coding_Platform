@@ -49,6 +49,7 @@ npm run preview
 - Open the coding workspace after submitting the sign-in or account-creation form.
 - Edit the starter `App.jsx`, `styles.css`, and `README.md` files in the browser preview and switch between them.
 - Toggle the terminal, see preview-only run feedback, and explore the team panel.
+- Add email addresses to the local pending-invites list from the invite dialog; actual invitation delivery requires a collaboration backend.
 - No credentials are sent or stored. Connect an authentication provider before using this as a real login.
 - The editor content is held in page memory only. Add a backend for real-time collaboration, persistence, invitations, and code execution.
 
