@@ -172,20 +172,206 @@ Welcome to your PairSpace project.
   },
 ];
 
+function getFileType(filePath) {
+  const fileName = filePath.split("/").pop();
+  return fileName.includes(".") ? fileName.split(".").pop().toLowerCase() : "text";
+}
+
+function getFileTypeLabel(type) {
+  return {
+    css: "#",
+    html: "<>",
+    java: "JV",
+    js: "JS",
+    jsx: "JS",
+    json: "{}",
+    md: "M",
+    py: "PY",
+    ts: "TS",
+    tsx: "TS",
+  }[type] || "TXT";
+}
+
+function getFileLanguage(type) {
+  return {
+    css: "CSS",
+    html: "HTML",
+    java: "Java",
+    js: "JavaScript",
+    jsx: "JavaScript JSX",
+    json: "JSON",
+    md: "Markdown",
+    py: "Python",
+    ts: "TypeScript",
+    tsx: "TypeScript JSX",
+  }[type] || "Plain Text";
+}
+
+function getFolderPathsForPath(path, includeLast = false) {
+  const segments = path.split("/");
+  const folderSegments = includeLast ? segments : segments.slice(0, -1);
+  return folderSegments.map((_, index) => folderSegments.slice(0, index + 1).join("/"));
+}
+
+function buildFileTree(filePaths, folderPaths) {
+  const root = { path: "", folders: [], files: [] };
+
+  function getFolder(path) {
+    let currentFolder = root;
+    let currentPath = "";
+
+    for (const segment of path.split("/")) {
+      currentPath = currentPath ? `${currentPath}/${segment}` : segment;
+      let folder = currentFolder.folders.find((item) => item.path === currentPath);
+      if (!folder) {
+        folder = { name: segment, path: currentPath, folders: [], files: [] };
+        currentFolder.folders.push(folder);
+      }
+      currentFolder = folder;
+    }
+
+    return currentFolder;
+  }
+
+  folderPaths.forEach((path) => getFolder(path));
+  filePaths.forEach((path) => {
+    const segments = path.split("/");
+    const fileName = segments.pop();
+    const parentFolder = segments.length ? getFolder(segments.join("/")) : root;
+    parentFolder.files.push({ name: fileName, path });
+  });
+  return root;
+}
+
 function Workspace({ email, onSignOut }) {
   const [activeFile, setActiveFile] = useState(workspaceFiles[0].name);
   const [fileContents, setFileContents] = useState(() =>
     Object.fromEntries(workspaceFiles.map((file) => [file.name, file.code])),
   );
+  const [folderPaths, setFolderPaths] = useState([]);
+  const [expandedFolders, setExpandedFolders] = useState(() => new Set());
+  const [creationType, setCreationType] = useState("");
+  const [newItemName, setNewItemName] = useState("");
+  const [creationError, setCreationError] = useState("");
   const [terminalOpen, setTerminalOpen] = useState(true);
   const [runMessage, setRunMessage] = useState("Ready when you are.");
   const [workspaceNotice, setWorkspaceNotice] = useState("");
 
-  const selectedFile = workspaceFiles.find((file) => file.name === activeFile);
+  const selectedFileType = getFileType(activeFile);
   const lines = fileContents[activeFile].split("\n").length;
+  const fileTree = buildFileTree(Object.keys(fileContents), folderPaths);
 
   function inviteCollaborator() {
     setWorkspaceNotice("Live invitations are available when a collaboration backend is connected.");
+  }
+
+  function openCreationDialog(type) {
+    setCreationType(type);
+    setNewItemName("");
+    setCreationError("");
+  }
+
+  function createWorkspaceItem(event) {
+    event.preventDefault();
+    const path = newItemName.trim();
+    const segments = path.split("/");
+    if (
+      !path ||
+      path.startsWith("/") ||
+      path.includes("\\") ||
+      segments.some((segment) => (
+        !segment ||
+        segment === "." ||
+        segment === ".." ||
+        !/^[A-Za-z0-9._+-]+$/.test(segment)
+      ))
+    ) {
+      setCreationError("Use a relative path with letters, numbers, dots, dashes, or underscores.");
+      return;
+    }
+
+    const normalizedPath = segments.join("/");
+    const existingFolders = new Set(folderPaths.map((folderPath) => folderPath.toLowerCase()));
+    Object.keys(fileContents).forEach((filePath) => {
+      getFolderPathsForPath(filePath).forEach((folderPath) => existingFolders.add(folderPath.toLowerCase()));
+    });
+    const pathKey = normalizedPath.toLowerCase();
+    const existingFile = Object.keys(fileContents).some((filePath) => filePath.toLowerCase() === pathKey);
+
+    if (creationType === "file" && (existingFile || existingFolders.has(pathKey))) {
+      setCreationError("A file or folder with that path already exists.");
+      return;
+    }
+    if (creationType === "folder" && (existingFolders.has(pathKey) || existingFile)) {
+      setCreationError("A file or folder with that path already exists.");
+      return;
+    }
+
+    const addedFolders = getFolderPathsForPath(normalizedPath, creationType === "folder");
+    setFolderPaths((current) => {
+      const next = new Map(current.map((folderPath) => [folderPath.toLowerCase(), folderPath]));
+      addedFolders.forEach((folderPath) => {
+        if (!next.has(folderPath.toLowerCase())) next.set(folderPath.toLowerCase(), folderPath);
+      });
+      return [...next.values()];
+    });
+    setExpandedFolders((current) => new Set([...current, ...addedFolders]));
+
+    if (creationType === "file") {
+      setFileContents((current) => ({ ...current, [normalizedPath]: "" }));
+      setActiveFile(normalizedPath);
+    }
+
+    setCreationType("");
+    setNewItemName("");
+    setCreationError("");
+  }
+
+  function renderFolderContents(folder, depth = 0) {
+    return (
+      <>
+        {folder.folders.map((childFolder) => {
+          const isExpanded = expandedFolders.has(childFolder.path);
+          return (
+            <div key={childFolder.path}>
+              <button
+                aria-expanded={isExpanded}
+                className="folder-item"
+                onClick={() => setExpandedFolders((current) => {
+                  const next = new Set(current);
+                  if (next.has(childFolder.path)) next.delete(childFolder.path);
+                  else next.add(childFolder.path);
+                  return next;
+                })}
+                style={{ paddingLeft: `${14 + depth * 14}px` }}
+                type="button"
+              >
+                <span className="folder-caret">{isExpanded ? "⌄" : "›"}</span>
+                <span className="folder-icon">▰</span>
+                <span>{childFolder.name}</span>
+              </button>
+              {isExpanded && renderFolderContents(childFolder, depth + 1)}
+            </div>
+          );
+        })}
+        {folder.files.map((file) => {
+          const type = getFileType(file.path);
+          return (
+            <button
+              className={`file-item${activeFile === file.path ? " active" : ""}`}
+              key={file.path}
+              onClick={() => setActiveFile(file.path)}
+              style={{ paddingLeft: `${42 + depth * 14}px` }}
+              type="button"
+            >
+              <span className={`file-type file-type-${type}`}>{getFileTypeLabel(type)}</span>
+              <span>{file.name}</span>
+              {file.path !== activeFile && <span className="file-dot" />}
+            </button>
+          );
+        })}
+      </>
+    );
   }
 
   return (
@@ -220,7 +406,10 @@ function Workspace({ email, onSignOut }) {
         <aside className="file-sidebar">
           <div className="sidebar-heading">
             <span>EXPLORER</span>
-            <button type="button" aria-label="More explorer options">···</button>
+            <div className="explorer-actions">
+              <button aria-label="Add file" onClick={() => openCreationDialog("file")} title="Add file" type="button">+</button>
+              <button aria-label="Add folder" onClick={() => openCreationDialog("folder")} title="Add folder" type="button">▰</button>
+            </div>
           </div>
           <button className="project-folder" type="button">
             <span className="folder-caret">⌄</span>
@@ -228,18 +417,7 @@ function Workspace({ email, onSignOut }) {
             <span>MY-FIRST-PROJECT</span>
           </button>
           <div className="file-list">
-            {workspaceFiles.map((file) => (
-              <button
-                className={`file-item${activeFile === file.name ? " active" : ""}`}
-                key={file.name}
-                onClick={() => setActiveFile(file.name)}
-                type="button"
-              >
-                <span className={`file-type file-type-${file.type}`}>{file.type === "jsx" ? "JS" : file.type === "css" ? "#" : "M"}</span>
-                <span>{file.name}</span>
-                {file.name !== activeFile && <span className="file-dot" />}
-              </button>
-            ))}
+            {renderFolderContents(fileTree)}
           </div>
           <div className="sidebar-bottom">
             <span className="sidebar-user-avatar">{(email?.[0] || "Y").toUpperCase()}</span>
@@ -250,23 +428,29 @@ function Workspace({ email, onSignOut }) {
 
         <section className="editor-column">
           <div className="editor-tabs">
-            {workspaceFiles.filter((file) => file.name === activeFile).map((file) => (
-              <div className="editor-tab active" key={file.name}>
-                <span className={`file-type file-type-${file.type}`}>{file.type === "jsx" ? "JS" : file.type === "css" ? "#" : "M"}</span>
-                {file.name}
-                <span className="tab-unsaved" title="Local demo changes are kept until you leave this page">●</span>
-              </div>
-            ))}
+            <div className="editor-tab active" key={activeFile}>
+              <span className={`file-type file-type-${selectedFileType}`}>{getFileTypeLabel(selectedFileType)}</span>
+              {activeFile.split("/").pop()}
+              <span className="tab-unsaved" title="Local demo changes are kept until you leave this page">●</span>
+            </div>
             <div className="editor-tab-spacer" />
             <span className="branch-label"><span>⑂</span> main</span>
           </div>
-          <div className="editor-breadcrumb"><span>my-first-project</span><span>/</span><b>{selectedFile.name}</b></div>
+          <div className="editor-breadcrumb">
+            <span>my-first-project</span><span>/</span>
+            {activeFile.split("/").map((segment, index, segments) => (
+              <span key={`${index}-${segment}`}>
+                {index > 0 && <span>/</span>}
+                {index === segments.length - 1 ? <b>{segment}</b> : segment}
+              </span>
+            ))}
+          </div>
           <div className="code-editor">
             <div className="line-numbers" aria-hidden="true">
               {Array.from({ length: lines }, (_, index) => <span key={index}>{index + 1}</span>)}
             </div>
             <textarea
-              aria-label={`Edit ${selectedFile.name}`}
+              aria-label={`Edit ${activeFile}`}
               autoCapitalize="off"
               autoComplete="off"
               autoCorrect="off"
@@ -293,7 +477,7 @@ function Workspace({ email, onSignOut }) {
             <span>⑂ main</span>
             <span>0 errors&nbsp; · &nbsp;0 warnings</span>
             <span className="statusbar-spacer" />
-            <span>{selectedFile.type === "jsx" ? "JavaScript JSX" : selectedFile.type === "css" ? "CSS" : "Markdown"}</span>
+            <span>{getFileLanguage(selectedFileType)}</span>
             <span>UTF-8</span>
             <button onClick={() => setTerminalOpen((open) => !open)} type="button">{terminalOpen ? "Hide terminal" : "Show terminal"}</button>
           </footer>
@@ -334,6 +518,33 @@ function Workspace({ email, onSignOut }) {
           }} type="button"><span>▶</span> Run</button>
         </div>
       </div>
+      {creationType && (
+        <div className="workspace-dialog-backdrop">
+          <form aria-labelledby="workspace-dialog-title" className="workspace-dialog" onSubmit={createWorkspaceItem} role="dialog" aria-modal="true">
+            <div className="workspace-dialog-heading">
+              <h2 id="workspace-dialog-title">Add {creationType}</h2>
+              <button aria-label="Close dialog" onClick={() => setCreationType("")} type="button">×</button>
+            </div>
+            <label htmlFor="workspace-item-name">{creationType === "file" ? "File path" : "Folder path"}</label>
+            <input
+              autoFocus
+              id="workspace-item-name"
+              onChange={(event) => {
+                setNewItemName(event.target.value);
+                setCreationError("");
+              }}
+              placeholder={creationType === "file" ? "src/App.jsx" : "src/components"}
+              value={newItemName}
+            />
+            <p className="workspace-dialog-hint">Use / to create nested folders. Items are kept in this browser preview.</p>
+            {creationError && <p className="workspace-dialog-error" role="alert">{creationError}</p>}
+            <div className="workspace-dialog-actions">
+              <button onClick={() => setCreationType("")} type="button">Cancel</button>
+              <button type="submit">Create {creationType}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </main>
   );
 }

@@ -1117,6 +1117,30 @@ h1 span {
   font-size: 15px;
 }
 
+.explorer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.explorer-actions button {
+  display: grid;
+  width: 22px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #aaa7bb;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.explorer-actions button:hover {
+  background: #292a38;
+  color: #f5f4fb;
+}
+
 .project-folder {
   display: flex;
   height: 32px;
@@ -1144,8 +1168,30 @@ h1 span {
 
 .file-list {
   display: flex;
+  min-height: 0;
   flex-direction: column;
+  overflow: auto;
   padding-top: 3px;
+}
+
+.folder-item {
+  display: flex;
+  width: 100%;
+  height: 32px;
+  align-items: center;
+  gap: 8px;
+  padding-right: 10px;
+  border: 0;
+  background: transparent;
+  color: #b6b4c3;
+  cursor: pointer;
+  text-align: left;
+  font-size: 10px;
+}
+
+.folder-item:hover {
+  background: #20212d;
+  color: #e4e1ed;
 }
 
 .file-item {
@@ -1179,6 +1225,8 @@ h1 span {
   flex: 0 0 15px;
   place-items: center;
   border-radius: 3px;
+  background: #343441;
+  color: #c4c2d0;
   font-family: "DM Mono", monospace;
   font-size: 8px;
   font-weight: 500;
@@ -1187,6 +1235,109 @@ h1 span {
 .file-type-jsx { background: #403a29; color: #e6c95d; }
 .file-type-css { background: #303e54; color: #8eb6f5; }
 .file-type-md { background: #3a354c; color: #b6a4ef; }
+
+.workspace-dialog-backdrop {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 9, 15, .72);
+}
+
+.workspace-dialog {
+  display: flex;
+  width: min(100%, 390px);
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+  border: 1px solid #343443;
+  border-radius: 12px;
+  background: #1b1c28;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .45);
+}
+
+.workspace-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.workspace-dialog-heading h2 {
+  margin: 0;
+  color: #f0eef8;
+  font-size: 16px;
+}
+
+.workspace-dialog-heading button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #aaa8b8;
+  cursor: pointer;
+  font-size: 20px;
+}
+
+.workspace-dialog-heading button:hover {
+  background: #292a38;
+  color: #fff;
+}
+
+.workspace-dialog label {
+  color: #c8c6d3;
+  font-size: 12px;
+}
+
+.workspace-dialog input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #393949;
+  border-radius: 6px;
+  background: #11121b;
+  color: #f5f4fb;
+}
+
+.workspace-dialog-hint,
+.workspace-dialog-error {
+  margin: 0;
+  color: #9997a8;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.workspace-dialog-error {
+  color: #ff9a9a;
+}
+
+.workspace-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.workspace-dialog-actions button {
+  padding: 8px 11px;
+  border: 1px solid #393949;
+  border-radius: 6px;
+  background: #242532;
+  color: #e3e1ec;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.workspace-dialog-actions button[type="submit"] {
+  border-color: #8c75e8;
+  background: #755dd0;
+  color: #fff;
+}
+
+.workspace-dialog-actions button:hover {
+  filter: brightness(1.12);
+}
 
 .file-dot {
   width: 5px;
@@ -1759,14 +1910,26 @@ h1 span {
     font-size: 0;
   }
 
-  .sidebar-heading button,
+  .sidebar-heading > span,
   .project-folder > span:not(.folder-icon),
   .project-folder > span.folder-icon + span,
+  .folder-item > span:not(.folder-icon),
   .file-item > span:not(.file-type),
   .sidebar-user-details,
   .sidebar-online,
   .collab-sidebar {
     display: none;
+  }
+
+  .explorer-actions {
+    gap: 1px;
+  }
+
+  .explorer-actions button {
+    width: 19px;
+    height: 24px;
+    padding: 0;
+    font-size: 14px;
   }
 
   .project-folder {

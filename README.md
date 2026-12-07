@@ -35,8 +35,8 @@ npm run preview
 | `package-lock.json` | Exact dependency versions for repeatable npm installs. |
 | `vite.config.js` | Vite configuration with the official React plugin. |
 | `src/main.jsx` | React entry point; mounts the app and imports the global stylesheet. |
-| `src/App.jsx` | Login and account-creation form, password visibility toggle, form validation, post-login code workspace with editable sample files, terminal/run feedback, team panel, and illustrative editor preview. |
-| `src/styles.css` | Responsive login and coding workspace layouts, typography, editor mockup, form states, focus styles, and mobile breakpoints. |
+| `src/App.jsx` | Login and account-creation form, password visibility toggle, form validation, post-login code workspace with editable sample files, nested file/folder creation, terminal/run feedback, team panel, and illustrative editor preview. |
+| `src/styles.css` | Responsive login and coding workspace layouts, explorer and file/folder dialogs, typography, editor mockup, form states, focus styles, and mobile breakpoints. |
 | `src/` | Application source directory containing the React entry point, page component, and styles. |
 | `dist/` | Generated production assets created by `npm run build`; excluded from Git. |
 | `node_modules/` | Locally installed npm dependencies; excluded from Git. |
@@ -48,6 +48,7 @@ npm run preview
 - Toggle password visibility and show an explicit notice when a form is submitted.
 - Open the coding workspace after submitting the sign-in or account-creation form.
 - Edit the starter `App.jsx`, `styles.css`, and `README.md` files in the browser preview and switch between them.
+- Add files and nested folders from the explorer; new files open in the editor and remain in page memory.
 - Toggle the terminal, see preview-only run feedback, and explore the team panel.
 - No credentials are sent or stored. Connect an authentication provider before using this as a real login.
 - The editor content is held in page memory only. Add a backend for real-time collaboration, persistence, invitations, and code execution.
