@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import hljs from "highlight.js/lib/core";
 import cssLanguage from "highlight.js/lib/languages/css";
 import htmlLanguage from "highlight.js/lib/languages/xml";
@@ -8,7 +8,6 @@ import jsonLanguage from "highlight.js/lib/languages/json";
 import markdownLanguage from "highlight.js/lib/languages/markdown";
 import pythonLanguage from "highlight.js/lib/languages/python";
 import typescriptLanguage from "highlight.js/lib/languages/typescript";
-import JSZip from "jszip";
 
 [
   ["css", cssLanguage],
@@ -223,11 +222,17 @@ function workspaceStorageKey(email) {
   return `codeshare.workspace.${encodeURIComponent((email || "anonymous").trim().toLowerCase())}`;
 }
 
+function makeLocalId() {
+  return window.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 function loadWorkspace(email) {
   const defaultFiles = Object.fromEntries(workspaceFiles.map((file) => [file.name, file.code]));
   const defaultWorkspace = {
     files: defaultFiles,
     folders: [],
+    notes: [],
+    checkpoints: [],
     activeFile: workspaceFiles[0].name,
     persistenceReady: true,
     notice: "",
@@ -249,20 +254,50 @@ function loadWorkspace(email) {
     }
 
     const entries = Object.entries(parsed.files);
+    const notes = parsed.notes ?? [];
+    const checkpoints = parsed.checkpoints ?? [];
     if (
       entries.length === 0 ||
       entries.length > 1000 ||
       entries.some(([path, content]) => !isValidWorkspacePath(path) || typeof content !== "string") ||
       parsed.folders.length > 1000 ||
-      parsed.folders.some((path) => !isValidWorkspacePath(path))
+      parsed.folders.some((path) => !isValidWorkspacePath(path)) ||
+      !Array.isArray(notes) ||
+      notes.length > 500 ||
+      notes.some((note) => (
+        typeof note?.id !== "string" ||
+        !isValidWorkspacePath(note.file) ||
+        !Number.isInteger(note.line) ||
+        note.line < 1 ||
+        typeof note.text !== "string" ||
+        note.text.length > 2000
+      )) ||
+      !Array.isArray(checkpoints) ||
+      checkpoints.length > 20 ||
+      checkpoints.some((checkpoint) => (
+        typeof checkpoint?.id !== "string" ||
+        !isValidWorkspacePath(checkpoint.file) ||
+        typeof checkpoint.content !== "string" ||
+        typeof checkpoint.createdAt !== "string" ||
+        !Number.isFinite(Date.parse(checkpoint.createdAt))
+      ))
     ) {
       throw new Error("Saved workspace contains invalid files or folders.");
     }
 
     const files = Object.fromEntries(entries);
+    if (
+      notes.some((note) => !Object.hasOwn(files, note.file)) ||
+      checkpoints.some((checkpoint) => !Object.hasOwn(files, checkpoint.file))
+    ) {
+      throw new Error("Saved workspace contains notes or checkpoints for missing files.");
+    }
+
     return {
       files,
       folders: [...new Set(parsed.folders)],
+      notes,
+      checkpoints,
       activeFile: Object.hasOwn(files, parsed.activeFile) ? parsed.activeFile : entries[0][0],
       persistenceReady: true,
       notice: "Workspace restored from this browser.",
@@ -288,6 +323,48 @@ function getHighlightedCode(filePath, code) {
     return code.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   }
   return hljs.highlight(code, { language, ignoreIllegals: true }).value;
+}
+
+async function analyzeCode(filePath, code) {
+  const findings = [];
+  const lines = code.split("\n");
+  const type = getFileType(filePath);
+
+  lines.forEach((line, index) => {
+    if (/\b(?:TODO|FIXME)\b/i.test(line)) {
+      findings.push({ line: index + 1, message: "TODO or FIXME marker." });
+    }
+    if (line.length > 120) {
+      findings.push({ line: index + 1, message: "Line exceeds 120 characters." });
+    }
+    if (/[ \t]+$/.test(line)) {
+      findings.push({ line: index + 1, message: "Trailing whitespace." });
+    }
+  });
+
+  if (lines.length > 300) {
+    findings.push({ line: 1, message: `Long file (${lines.length} lines).` });
+  }
+
+  try {
+    if (["js", "jsx", "ts", "tsx"].includes(type)) {
+      const { parse } = await import("@babel/parser");
+      const plugins = [];
+      if (type === "jsx" || type === "tsx") plugins.push("jsx");
+      if (type === "ts" || type === "tsx") plugins.push("typescript");
+      parse(code, { plugins, sourceType: "unambiguous" });
+    } else if (type === "json") {
+      JSON.parse(code);
+    }
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    findings.push({
+      line: error.loc?.line || 1,
+      message: `Syntax issue: ${error.reasonCode || "invalid code"}.`,
+    });
+  }
+
+  return findings;
 }
 
 function getFileTypeLabel(type) {
@@ -371,6 +448,8 @@ function Workspace({ email, onSignOut }) {
   const [activeFile, setActiveFile] = useState(initialWorkspace.activeFile);
   const [fileContents, setFileContents] = useState(initialWorkspace.files);
   const [folderPaths, setFolderPaths] = useState(initialWorkspace.folders);
+  const [reviewNotes, setReviewNotes] = useState(initialWorkspace.notes);
+  const [checkpoints, setCheckpoints] = useState(initialWorkspace.checkpoints);
   const [expandedFolders, setExpandedFolders] = useState(() => new Set());
   const [selectedItem, setSelectedItem] = useState(() => ({
     type: "file",
@@ -383,16 +462,50 @@ function Workspace({ email, onSignOut }) {
   const [creationError, setCreationError] = useState("");
   const [renameTarget, setRenameTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [reviewNoteOpen, setReviewNoteOpen] = useState(false);
+  const [reviewNoteText, setReviewNoteText] = useState("");
+  const [reviewNoteError, setReviewNoteError] = useState("");
+  const [editorLine, setEditorLine] = useState(1);
+  const [pendingNote, setPendingNote] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [compareCheckpointId, setCompareCheckpointId] = useState("");
+  const [checkpointDiff, setCheckpointDiff] = useState([]);
+  const [healthFindings, setHealthFindings] = useState([]);
+  const [notesListOpen, setNotesListOpen] = useState(false);
+  const [healthDialogOpen, setHealthDialogOpen] = useState(false);
+  const [pairModeOpen, setPairModeOpen] = useState(false);
+  const [pairSession, setPairSession] = useState({
+    active: false,
+    role: "Driver",
+    secondsRemaining: 25 * 60,
+  });
   const [persistenceReady] = useState(initialWorkspace.persistenceReady);
   const [isDownloading, setIsDownloading] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(true);
   const [runMessage, setRunMessage] = useState("Ready when you are.");
   const [workspaceNotice, setWorkspaceNotice] = useState(initialWorkspace.notice);
+  const editorRef = useRef(null);
 
   const selectedFileType = getFileType(activeFile);
   const lines = fileContents[activeFile].split("\n").length;
   const fileTree = buildFileTree(Object.keys(fileContents), folderPaths);
   const normalizedSearch = searchQuery.trim().toLowerCase();
+  const activeFileNotes = useMemo(
+    () => reviewNotes.filter((note) => note.file === activeFile),
+    [activeFile, reviewNotes],
+  );
+  const activeFileCheckpoints = useMemo(
+    () => checkpoints.filter((checkpoint) => checkpoint.file === activeFile),
+    [activeFile, checkpoints],
+  );
+  const highlightedCode = useMemo(
+    () => getHighlightedCode(activeFile, fileContents[activeFile]),
+    [activeFile, fileContents],
+  );
+  const comparisonCheckpoint = useMemo(
+    () => checkpoints.find((checkpoint) => checkpoint.id === compareCheckpointId && checkpoint.file === activeFile),
+    [activeFile, checkpoints, compareCheckpointId],
+  );
 
   useEffect(() => {
     if (!persistenceReady) return;
@@ -402,6 +515,8 @@ function Workspace({ email, onSignOut }) {
         version: 1,
         files: fileContents,
         folders: folderPaths,
+        notes: reviewNotes,
+        checkpoints,
         activeFile,
       }));
       setWorkspaceNotice("Workspace saved in this browser.");
@@ -409,7 +524,74 @@ function Workspace({ email, onSignOut }) {
       console.error("Could not save the workspace.", error);
       setWorkspaceNotice("Workspace could not be saved in this browser.");
     }
-  }, [activeFile, email, fileContents, folderPaths, persistenceReady]);
+  }, [activeFile, checkpoints, email, fileContents, folderPaths, persistenceReady, reviewNotes]);
+
+  useEffect(() => {
+    if (!pairSession.active) return undefined;
+
+    const timer = window.setInterval(() => {
+      setPairSession((current) => (
+        current.secondsRemaining > 1
+          ? { ...current, secondsRemaining: current.secondsRemaining - 1 }
+          : {
+            ...current,
+            role: current.role === "Driver" ? "Navigator" : "Driver",
+            secondsRemaining: 25 * 60,
+          }
+      ));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [pairSession.active]);
+
+  useEffect(() => {
+    let cancelled = false;
+    analyzeCode(activeFile, fileContents[activeFile])
+      .then((findings) => {
+        if (!cancelled) setHealthFindings(findings);
+      })
+      .catch((error) => {
+        console.error("Could not run code health checks.", error);
+        if (!cancelled) setWorkspaceNotice("Code health checks could not complete.");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFile, fileContents]);
+
+  useEffect(() => {
+    if (!historyOpen || !comparisonCheckpoint) {
+      setCheckpointDiff([]);
+      return undefined;
+    }
+
+    let cancelled = false;
+    import("diff")
+      .then(({ diffLines }) => {
+        if (!cancelled) {
+          setCheckpointDiff(diffLines(comparisonCheckpoint.content, fileContents[activeFile]));
+        }
+      })
+      .catch((error) => {
+        console.error("Could not compare the checkpoint.", error);
+        if (!cancelled) setWorkspaceNotice("Checkpoint comparison could not be loaded.");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFile, comparisonCheckpoint, fileContents, historyOpen]);
+
+  useEffect(() => {
+    if (!pendingNote || pendingNote.file !== activeFile || !editorRef.current) return;
+
+    const beforeLine = fileContents[activeFile].split("\n").slice(0, pendingNote.line - 1).join("\n");
+    const cursorPosition = beforeLine.length + (pendingNote.line > 1 ? 1 : 0);
+    editorRef.current.focus();
+    editorRef.current.setSelectionRange(cursorPosition, cursorPosition);
+    setPendingNote(null);
+  }, [activeFile, fileContents, pendingNote]);
 
   function inviteCollaborator() {
     setWorkspaceNotice("Live invitations are available when a collaboration backend is connected.");
@@ -428,6 +610,89 @@ function Workspace({ email, onSignOut }) {
     } else {
       setMobileSearchOpen(true);
     }
+  }
+
+  function openReviewNoteDialog() {
+    setReviewNoteText("");
+    setReviewNoteError("");
+    setReviewNoteOpen(true);
+  }
+
+  function saveReviewNote(event) {
+    event.preventDefault();
+    const text = reviewNoteText.trim();
+    if (!text) {
+      setReviewNoteError("Enter a note before saving.");
+      return;
+    }
+
+    setReviewNotes((current) => [{
+      id: makeLocalId(),
+      file: activeFile,
+      line: Math.min(Math.max(editorLine, 1), lines),
+      text,
+      createdAt: new Date().toISOString(),
+    }, ...current]);
+    setReviewNoteOpen(false);
+    setReviewNoteText("");
+    setReviewNoteError("");
+  }
+
+  function selectReviewNote(note) {
+    setSelectedItem({ type: "file", path: note.file });
+    setActiveFile(note.file);
+    setEditorLine(note.line);
+    setPendingNote(note);
+  }
+
+  function saveCheckpoint() {
+    const checkpoint = {
+      id: makeLocalId(),
+      file: activeFile,
+      content: fileContents[activeFile],
+      createdAt: new Date().toISOString(),
+    };
+    setCheckpoints((current) => [checkpoint, ...current].slice(0, 20));
+    setCompareCheckpointId(checkpoint.id);
+    setHistoryOpen(true);
+  }
+
+  function openCheckpointHistory() {
+    setCompareCheckpointId(activeFileCheckpoints[0]?.id || "");
+    setHistoryOpen(true);
+  }
+
+  function restoreCheckpoint(checkpoint) {
+    setFileContents((current) => ({ ...current, [activeFile]: checkpoint.content }));
+    setEditorLine(1);
+    setWorkspaceNotice("Checkpoint restored.");
+  }
+
+  function togglePairTimer() {
+    setPairSession((current) => ({ ...current, active: !current.active }));
+  }
+
+  function switchPairRole() {
+    setPairSession((current) => ({
+      ...current,
+      role: current.role === "Driver" ? "Navigator" : "Driver",
+      secondsRemaining: 25 * 60,
+    }));
+  }
+
+  function resetPairTimer() {
+    setPairSession({ active: false, role: "Driver", secondsRemaining: 25 * 60 });
+  }
+
+  function formatPairTime(seconds) {
+    const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
+    const remainingSeconds = (seconds % 60).toString().padStart(2, "0");
+    return `${minutes}:${remainingSeconds}`;
+  }
+
+  function updateEditorLine(event) {
+    const textBeforeCursor = event.currentTarget.value.slice(0, event.currentTarget.selectionStart);
+    setEditorLine(textBeforeCursor.split("\n").length);
   }
 
   function createWorkspaceItem(event) {
@@ -469,6 +734,7 @@ function Workspace({ email, onSignOut }) {
       setFileContents((current) => ({ ...current, [normalizedPath]: "" }));
       setActiveFile(normalizedPath);
       setSelectedItem({ type: "file", path: normalizedPath });
+      setEditorLine(1);
     } else {
       setSelectedItem({ type: "folder", path: normalizedPath });
     }
@@ -554,6 +820,12 @@ function Workspace({ email, onSignOut }) {
     const nextActiveFile = isWithinTarget(activeFile) ? renamePath(activeFile) : activeFile;
     setFileContents(nextFiles);
     setFolderPaths(nextFolders);
+    setReviewNotes((current) => current.map((note) => (
+      isWithinTarget(note.file) ? { ...note, file: renamePath(note.file) } : note
+    )));
+    setCheckpoints((current) => current.map((checkpoint) => (
+      isWithinTarget(checkpoint.file) ? { ...checkpoint, file: renamePath(checkpoint.file) } : checkpoint
+    )));
     setActiveFile(nextActiveFile);
     setSelectedItem({ type: renameTarget.type, path: nextPath });
     setExpandedFolders((current) => new Set([
@@ -594,6 +866,8 @@ function Workspace({ email, onSignOut }) {
       : Object.keys(nextFiles)[0];
     setFileContents(nextFiles);
     setFolderPaths(nextFolders);
+    setReviewNotes((current) => current.filter((note) => !matchesTarget(note.file)));
+    setCheckpoints((current) => current.filter((checkpoint) => !matchesTarget(checkpoint.file)));
     setActiveFile(nextActiveFile);
     setSelectedItem({ type: "file", path: nextActiveFile });
     setExpandedFolders((current) => new Set(
@@ -607,6 +881,7 @@ function Workspace({ email, onSignOut }) {
   async function downloadProject() {
     setIsDownloading(true);
     try {
+      const { default: JSZip } = await import("jszip");
       const archive = new JSZip();
       folderPaths.forEach((path) => archive.folder(path));
       Object.entries(fileContents).forEach(([path, content]) => archive.file(path, content));
@@ -680,6 +955,7 @@ function Workspace({ email, onSignOut }) {
               onClick={() => {
                 setActiveFile(file.path);
                 setSelectedItem({ type: "file", path: file.path });
+                setEditorLine(1);
                 setMobileSearchOpen(false);
                 setSearchQuery("");
               }}
@@ -775,6 +1051,11 @@ function Workspace({ email, onSignOut }) {
               <span className="tab-unsaved" title="Changes are saved in this browser">●</span>
             </div>
             <div className="editor-tab-spacer" />
+            <div className="editor-tool-actions">
+              <button aria-label="Open time travel history" onClick={openCheckpointHistory} title="Time travel" type="button">◷</button>
+              <button aria-label={`Add review note at line ${editorLine}`} onClick={openReviewNoteDialog} title={`Add note at line ${editorLine}`} type="button">✎</button>
+              <button aria-label="Show review notes" onClick={() => setNotesListOpen(true)} title="Review notes" type="button">▤</button>
+            </div>
             <span className="branch-label"><span>⑂</span> main</span>
           </div>
           <div className="editor-breadcrumb">
@@ -788,11 +1069,22 @@ function Workspace({ email, onSignOut }) {
           </div>
           <div className="code-editor">
             <div className="line-numbers" aria-hidden="true">
-              {Array.from({ length: lines }, (_, index) => <span key={index}>{index + 1}</span>)}
+              {Array.from({ length: lines }, (_, index) => {
+                const lineNotes = activeFileNotes.filter((note) => note.line === index + 1);
+                return (
+                  <span
+                    className={`line-number${lineNotes.length ? " has-note" : ""}`}
+                    key={index}
+                    title={lineNotes.map((note) => note.text).join(" | ")}
+                  >
+                    <i aria-hidden="true">{lineNotes.length ? "●" : ""}</i>{index + 1}
+                  </span>
+                );
+              })}
             </div>
             <div className="editor-code-surface">
               <pre aria-hidden="true" className="syntax-highlight"><code dangerouslySetInnerHTML={{
-                __html: getHighlightedCode(activeFile, fileContents[activeFile]),
+                __html: highlightedCode,
               }} /></pre>
               <textarea
                 aria-label={`Edit ${activeFile}`}
@@ -800,6 +1092,10 @@ function Workspace({ email, onSignOut }) {
                 autoComplete="off"
                 autoCorrect="off"
                 className="code-input"
+                onClick={updateEditorLine}
+                onKeyUp={updateEditorLine}
+                onSelect={updateEditorLine}
+                ref={editorRef}
                 spellCheck="false"
                 value={fileContents[activeFile]}
                 onChange={(event) => setFileContents((current) => ({ ...current, [activeFile]: event.target.value }))}
@@ -822,7 +1118,9 @@ function Workspace({ email, onSignOut }) {
           )}
           <footer className="editor-statusbar">
             <span>⑂ main</span>
-            <span>0 errors&nbsp; · &nbsp;0 warnings</span>
+            <button className="health-status-button" onClick={() => setHealthDialogOpen(true)} type="button">
+              Code health · {healthFindings.length}
+            </button>
             <span className="statusbar-spacer" />
             <span>{getFileLanguage(selectedFileType)}</span>
             <span>UTF-8</span>
@@ -840,6 +1138,37 @@ function Workspace({ email, onSignOut }) {
             <p>This space is ready for your team. Invite people to brainstorm, edit code, and ship together.</p>
             <button onClick={inviteCollaborator} type="button">Invite your team <span>→</span></button>
           </div>
+          <section className="pair-mode-card">
+            <div className="panel-section-heading">
+              <b>Pair rotation</b>
+              <span>{pairSession.active ? "RUNNING" : "READY"}</span>
+            </div>
+            <p>You are the <strong>{pairSession.role.toLowerCase()}</strong>.</p>
+            <div className="pair-timer">{formatPairTime(pairSession.secondsRemaining)}</div>
+            <div className="pair-mode-controls">
+              <button onClick={togglePairTimer} type="button">{pairSession.active ? "Pause" : "Start 25 min"}</button>
+              <button onClick={switchPairRole} type="button">Switch roles</button>
+              <button aria-label="Reset pair timer" onClick={resetPairTimer} type="button">↺</button>
+            </div>
+            <small>Local practice timer; roles are not shared live.</small>
+          </section>
+          <section className="health-card">
+            <div className="panel-section-heading">
+              <b>Code health</b>
+              <span>{healthFindings.length} {healthFindings.length === 1 ? "finding" : "findings"}</span>
+            </div>
+            {healthFindings.length ? (
+              <ul>
+                {healthFindings.slice(0, 5).map((finding, index) => (
+                  <li key={`${finding.line}-${index}`}>L{finding.line}: {finding.message}</li>
+                ))}
+                {healthFindings.length > 5 && <li>+{healthFindings.length - 5} more</li>}
+              </ul>
+            ) : (
+              <p>No issues found by local checks.</p>
+            )}
+            <small>Checks TODO/FIXME, long lines, trailing spaces, and JS/TS/JSON syntax.</small>
+          </section>
           <div className="members-heading"><span>IN THIS WORKSPACE</span><span>1</span></div>
           <div className="member-row">
             <span className="member-avatar current-avatar">{(email?.[0] || "Y").toUpperCase()}</span>
@@ -851,6 +1180,19 @@ function Workspace({ email, onSignOut }) {
             <div className="members-heading"><span>RECENT ACTIVITY</span><span>···</span></div>
             <div className="activity-empty"><span>✧</span><p>Your team's activity will show up here.</p></div>
           </div>
+          <section className="review-notes-section">
+            <div className="members-heading"><span>REVIEW NOTES</span><span>{reviewNotes.length}</span></div>
+            {reviewNotes.length ? (
+              reviewNotes.slice(0, 5).map((note) => (
+                <button className="review-note-item" key={note.id} onClick={() => selectReviewNote(note)} type="button">
+                  <b>{note.file.split("/").pop()} · L{note.line}</b>
+                  <span>{note.text}</span>
+                </button>
+              ))
+            ) : (
+              <p className="empty-notes">Select a code line and add a review note.</p>
+            )}
+          </section>
           {workspaceNotice && <p className="workspace-notice" role="status">{workspaceNotice}</p>}
           <div className="collab-sidebar-bottom"><span>⌘</span> Workspace saved in this browser.</div>
         </aside>
@@ -858,6 +1200,9 @@ function Workspace({ email, onSignOut }) {
       <div className="workspace-actionbar">
         <div className="actionbar-hint"><span className="sparkle-small">✦</span> Your code, your space. Start building.</div>
         <div className="actionbar-buttons">
+          <button className="pair-launch-button" onClick={() => setPairModeOpen(true)} type="button">
+            Pair {pairSession.role} · {formatPairTime(pairSession.secondsRemaining)}
+          </button>
           <button className="share-button" onClick={inviteCollaborator} type="button">Share</button>
           <button className="run-button" onClick={() => {
             setTerminalOpen(true);
@@ -956,6 +1301,156 @@ function Workspace({ email, onSignOut }) {
                 Delete
               </button>
             </div>
+          </section>
+        </div>
+      )}
+      {historyOpen && (
+        <div className="workspace-dialog-backdrop">
+          <section aria-labelledby="history-dialog-title" aria-modal="true" className="workspace-dialog wide-dialog" role="dialog">
+            <div className="workspace-dialog-heading">
+              <h2 id="history-dialog-title">Time travel · {activeFile}</h2>
+              <button aria-label="Close history" onClick={() => setHistoryOpen(false)} type="button">×</button>
+            </div>
+            <p className="workspace-dialog-hint">Save local checkpoints, compare them with this file, or restore an earlier version.</p>
+            <button className="checkpoint-save-button" onClick={saveCheckpoint} type="button">Save checkpoint</button>
+            <div className="checkpoint-list">
+              {activeFileCheckpoints.length ? activeFileCheckpoints.map((checkpoint) => (
+                <div className="checkpoint-row" key={checkpoint.id}>
+                  <button
+                    className={`checkpoint-select${compareCheckpointId === checkpoint.id ? " selected" : ""}`}
+                    onClick={() => setCompareCheckpointId(checkpoint.id)}
+                    type="button"
+                  >
+                    <b>{new Date(checkpoint.createdAt).toLocaleString()}</b>
+                    <span>{checkpoint.content.split("\n").length} lines</span>
+                  </button>
+                  <button className="checkpoint-restore" onClick={() => restoreCheckpoint(checkpoint)} type="button">Restore</button>
+                </div>
+              )) : (
+                <p className="workspace-dialog-hint">No checkpoints for this file yet.</p>
+              )}
+            </div>
+            {comparisonCheckpoint && (
+              <div className="checkpoint-comparison">
+                <h3>Checkpoint compared with current file</h3>
+                <pre className="checkpoint-diff">{checkpointDiff.map((change, index) => {
+                  const changedLines = change.value.split("\n");
+                  if (changedLines[changedLines.length - 1] === "") changedLines.pop();
+                  const prefix = change.added ? "+ " : change.removed ? "- " : "  ";
+                  const className = change.added ? "diff-added" : change.removed ? "diff-removed" : "diff-unchanged";
+                  return (
+                    <span className={className} key={`${index}-${prefix}`}>
+                      {changedLines.map((line, lineIndex) => (
+                        <span className="diff-line" key={lineIndex}>{prefix}{line || " "}</span>
+                      ))}
+                    </span>
+                  );
+                })}</pre>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+      {reviewNoteOpen && (
+        <div className="workspace-dialog-backdrop">
+          <form
+            aria-labelledby="review-note-title"
+            className="workspace-dialog"
+            onSubmit={saveReviewNote}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="workspace-dialog-heading">
+              <h2 id="review-note-title">Pin a review note</h2>
+              <button aria-label="Close note dialog" onClick={() => setReviewNoteOpen(false)} type="button">×</button>
+            </div>
+            <p className="workspace-dialog-hint">{activeFile} · line {editorLine}</p>
+            <label htmlFor="review-note-text">Note</label>
+            <textarea
+              autoFocus
+              id="review-note-text"
+              maxLength={2000}
+              onChange={(event) => {
+                setReviewNoteText(event.target.value);
+                setReviewNoteError("");
+              }}
+              value={reviewNoteText}
+            />
+            {reviewNoteError && <p className="workspace-dialog-error" role="alert">{reviewNoteError}</p>}
+            <div className="workspace-dialog-actions">
+              <button onClick={() => setReviewNoteOpen(false)} type="button">Cancel</button>
+              <button type="submit">Save note</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {notesListOpen && (
+        <div className="workspace-dialog-backdrop">
+          <section aria-labelledby="notes-list-title" aria-modal="true" className="workspace-dialog" role="dialog">
+            <div className="workspace-dialog-heading">
+              <h2 id="notes-list-title">Pinned review notes</h2>
+              <button aria-label="Close review notes" onClick={() => setNotesListOpen(false)} type="button">×</button>
+            </div>
+            <div className="review-note-list">
+              {reviewNotes.length ? reviewNotes.map((note) => (
+                <button
+                  className="review-note-item"
+                  key={note.id}
+                  onClick={() => {
+                    selectReviewNote(note);
+                    setNotesListOpen(false);
+                  }}
+                  type="button"
+                >
+                  <b>{note.file} · line {note.line}</b>
+                  <span>{note.text}</span>
+                </button>
+              )) : (
+                <p className="workspace-dialog-hint">No review notes yet. Place the cursor on a code line and add one.</p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+      {healthDialogOpen && (
+        <div className="workspace-dialog-backdrop">
+          <section aria-labelledby="health-dialog-title" aria-modal="true" className="workspace-dialog" role="dialog">
+            <div className="workspace-dialog-heading">
+              <h2 id="health-dialog-title">Code health · {activeFile}</h2>
+              <button aria-label="Close code health" onClick={() => setHealthDialogOpen(false)} type="button">×</button>
+            </div>
+            <p className="workspace-dialog-hint">Local static checks only; these results do not replace a compiler or linter.</p>
+            {healthFindings.length ? (
+              <ul className="health-findings-list">
+                {healthFindings.map((finding, index) => (
+                  <li key={`${finding.line}-${index}`}>Line {finding.line}: {finding.message}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="workspace-dialog-hint">No issues found by the available checks.</p>
+            )}
+          </section>
+        </div>
+      )}
+      {pairModeOpen && (
+        <div className="workspace-dialog-backdrop">
+          <section aria-labelledby="pair-mode-title" aria-modal="true" className="workspace-dialog pair-dialog" role="dialog">
+            <div className="workspace-dialog-heading">
+              <h2 id="pair-mode-title">Pair rotation</h2>
+              <button aria-label="Close pair mode" onClick={() => setPairModeOpen(false)} type="button">×</button>
+            </div>
+            <p className="workspace-dialog-hint">A local Driver/Navigator timer for structured pair sessions.</p>
+            <div className="pair-dialog-status">
+              <span>{pairSession.role}</span>
+              <strong>{formatPairTime(pairSession.secondsRemaining)}</strong>
+              <small>{pairSession.active ? "Timer running" : "Timer paused"}</small>
+            </div>
+            <div className="workspace-dialog-actions">
+              <button onClick={togglePairTimer} type="button">{pairSession.active ? "Pause timer" : "Start 25 minutes"}</button>
+              <button onClick={switchPairRole} type="button">Switch role</button>
+              <button onClick={resetPairTimer} type="button">Reset</button>
+            </div>
+            <p className="workspace-dialog-hint">Role changes are local and are not shared with collaborators.</p>
           </section>
         </div>
       )}

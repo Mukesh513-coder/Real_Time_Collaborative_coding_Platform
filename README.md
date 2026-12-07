@@ -31,12 +31,12 @@ npm run preview
 | `README.md` | Project overview, setup and build instructions, file inventory, and current feature scope. |
 | `LICENSE` | MIT License for use, modification, and distribution of this project. |
 | `index.html` | Browser document shell, responsive viewport, theme color, and app mount element. |
-| `package.json` | Project metadata, React/Vite, syntax-highlighting and ZIP dependencies, plus npm scripts for development, production builds, and preview. |
+| `package.json` | Project metadata, React/Vite, syntax highlighting, code parsing, diff, and ZIP dependencies, plus npm scripts for development, production builds, and preview. |
 | `package-lock.json` | Exact dependency versions for repeatable npm installs. |
 | `vite.config.js` | Vite configuration with the official React plugin. |
 | `src/main.jsx` | React entry point; mounts the app and imports the global stylesheet. |
-| `src/App.jsx` | Login and account-creation form, post-login coding workspace, local workspace persistence, nested file/folder management, file search, syntax highlighting, ZIP downloads, terminal/run feedback, and collaboration UI. |
-| `src/styles.css` | Responsive login and coding workspace layouts, explorer controls, file/folder dialogs, syntax-highlighted editor, form states, focus styles, and mobile breakpoints. |
+| `src/App.jsx` | Login and account-creation form, post-login coding workspace, local persistence, nested file/folder management, file search, syntax highlighting, checkpoints and diffs, pair timer, code-health checks, pinned review notes, ZIP downloads, and collaboration UI. |
+| `src/styles.css` | Responsive login and coding workspace layouts, explorer controls, editor highlighting, health and pair panels, history and review-note dialogs, focus styles, and mobile breakpoints. |
 | `src/` | Application source directory containing the React entry point, page component, and styles. |
 | `dist/` | Generated production assets created by `npm run build`; excluded from Git. |
 | `node_modules/` | Locally installed npm dependencies; excluded from Git. |
@@ -50,9 +50,11 @@ npm run preview
 - Edit the starter `App.jsx`, `styles.css`, and `README.md` files in the browser preview and switch between them.
 - Add, rename, and delete files and nested folders from the explorer; workspace data is saved in browser storage per email address.
 - Search workspace files, edit syntax-highlighted code, and download the project as a ZIP archive.
+- Save and compare local file checkpoints, restore previous versions, and attach review notes to editor lines.
+- Use a Driver/Navigator rotation timer and code-health checks for TODO/FIXME markers, long lines, trailing spaces, and JavaScript/TypeScript/JSON syntax.
 - Toggle the terminal, see preview-only run feedback, and explore the team panel.
 - No credentials are sent or stored. Connect an authentication provider before using this as a real login.
-- Workspace storage is limited to the current browser and email address. Add a backend for cross-device persistence, real-time collaboration, invitations, and code execution.
+- Workspace storage, checkpoints, and review notes are saved in the current browser. The pair timer is session-local and resets on reload. Add a backend for cross-device persistence and real-time shared collaboration.
 
 ## License
 
