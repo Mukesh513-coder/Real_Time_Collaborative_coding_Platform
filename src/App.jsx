@@ -1,4 +1,25 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import hljs from "highlight.js/lib/core";
+import cssLanguage from "highlight.js/lib/languages/css";
+import htmlLanguage from "highlight.js/lib/languages/xml";
+import javaLanguage from "highlight.js/lib/languages/java";
+import javascriptLanguage from "highlight.js/lib/languages/javascript";
+import jsonLanguage from "highlight.js/lib/languages/json";
+import markdownLanguage from "highlight.js/lib/languages/markdown";
+import pythonLanguage from "highlight.js/lib/languages/python";
+import typescriptLanguage from "highlight.js/lib/languages/typescript";
+import JSZip from "jszip";
+
+[
+  ["css", cssLanguage],
+  ["html", htmlLanguage],
+  ["java", javaLanguage],
+  ["javascript", javascriptLanguage],
+  ["json", jsonLanguage],
+  ["markdown", markdownLanguage],
+  ["python", pythonLanguage],
+  ["typescript", typescriptLanguage],
+].forEach(([name, language]) => hljs.registerLanguage(name, language));
 
 function Mark({ small = false }) {
   return (
@@ -172,9 +193,101 @@ Welcome to your PairSpace project.
   },
 ];
 
+const highlightLanguageByType = {
+  css: "css",
+  html: "html",
+  java: "java",
+  js: "javascript",
+  jsx: "javascript",
+  json: "json",
+  md: "markdown",
+  py: "python",
+  ts: "typescript",
+  tsx: "typescript",
+};
+
+function isValidWorkspacePath(path) {
+  return typeof path === "string" &&
+    path.length <= 240 &&
+    !path.startsWith("/") &&
+    !path.includes("\\") &&
+    path.split("/").every((segment) => (
+      segment &&
+      segment !== "." &&
+      segment !== ".." &&
+      /^[A-Za-z0-9._+-]+$/.test(segment)
+    ));
+}
+
+function workspaceStorageKey(email) {
+  return `codeshare.workspace.${encodeURIComponent((email || "anonymous").trim().toLowerCase())}`;
+}
+
+function loadWorkspace(email) {
+  const defaultFiles = Object.fromEntries(workspaceFiles.map((file) => [file.name, file.code]));
+  const defaultWorkspace = {
+    files: defaultFiles,
+    folders: [],
+    activeFile: workspaceFiles[0].name,
+    persistenceReady: true,
+    notice: "",
+  };
+
+  try {
+    const savedWorkspace = window.localStorage.getItem(workspaceStorageKey(email));
+    if (!savedWorkspace) return defaultWorkspace;
+
+    const parsed = JSON.parse(savedWorkspace);
+    if (
+      parsed?.version !== 1 ||
+      !parsed.files ||
+      typeof parsed.files !== "object" ||
+      Array.isArray(parsed.files) ||
+      !Array.isArray(parsed.folders)
+    ) {
+      throw new Error("Saved workspace has an invalid format.");
+    }
+
+    const entries = Object.entries(parsed.files);
+    if (
+      entries.length === 0 ||
+      entries.length > 1000 ||
+      entries.some(([path, content]) => !isValidWorkspacePath(path) || typeof content !== "string") ||
+      parsed.folders.length > 1000 ||
+      parsed.folders.some((path) => !isValidWorkspacePath(path))
+    ) {
+      throw new Error("Saved workspace contains invalid files or folders.");
+    }
+
+    const files = Object.fromEntries(entries);
+    return {
+      files,
+      folders: [...new Set(parsed.folders)],
+      activeFile: Object.hasOwn(files, parsed.activeFile) ? parsed.activeFile : entries[0][0],
+      persistenceReady: true,
+      notice: "Workspace restored from this browser.",
+    };
+  } catch (error) {
+    console.error("Could not load the saved workspace.", error);
+    return {
+      ...defaultWorkspace,
+      persistenceReady: false,
+      notice: "Saved workspace could not be loaded. Existing browser data was left unchanged.",
+    };
+  }
+}
+
 function getFileType(filePath) {
   const fileName = filePath.split("/").pop();
   return fileName.includes(".") ? fileName.split(".").pop().toLowerCase() : "text";
+}
+
+function getHighlightedCode(filePath, code) {
+  const language = highlightLanguageByType[getFileType(filePath)];
+  if (!language) {
+    return code.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  }
+  return hljs.highlight(code, { language, ignoreIllegals: true }).value;
 }
 
 function getFileTypeLabel(type) {
@@ -213,6 +326,16 @@ function getFolderPathsForPath(path, includeLast = false) {
   return folderSegments.map((_, index) => folderSegments.slice(0, index + 1).join("/"));
 }
 
+function mergeFolderPaths(filePaths, folderPaths) {
+  const merged = new Map(folderPaths.map((path) => [path.toLowerCase(), path]));
+  filePaths.forEach((path) => {
+    getFolderPathsForPath(path).forEach((folderPath) => {
+      if (!merged.has(folderPath.toLowerCase())) merged.set(folderPath.toLowerCase(), folderPath);
+    });
+  });
+  return [...merged.values()];
+}
+
 function buildFileTree(filePaths, folderPaths) {
   const root = { path: "", folders: [], files: [] };
 
@@ -244,22 +367,49 @@ function buildFileTree(filePaths, folderPaths) {
 }
 
 function Workspace({ email, onSignOut }) {
-  const [activeFile, setActiveFile] = useState(workspaceFiles[0].name);
-  const [fileContents, setFileContents] = useState(() =>
-    Object.fromEntries(workspaceFiles.map((file) => [file.name, file.code])),
-  );
-  const [folderPaths, setFolderPaths] = useState([]);
+  const [initialWorkspace] = useState(() => loadWorkspace(email));
+  const [activeFile, setActiveFile] = useState(initialWorkspace.activeFile);
+  const [fileContents, setFileContents] = useState(initialWorkspace.files);
+  const [folderPaths, setFolderPaths] = useState(initialWorkspace.folders);
   const [expandedFolders, setExpandedFolders] = useState(() => new Set());
+  const [selectedItem, setSelectedItem] = useState(() => ({
+    type: "file",
+    path: initialWorkspace.activeFile,
+  }));
+  const [searchQuery, setSearchQuery] = useState("");
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [creationType, setCreationType] = useState("");
   const [newItemName, setNewItemName] = useState("");
   const [creationError, setCreationError] = useState("");
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [persistenceReady] = useState(initialWorkspace.persistenceReady);
+  const [isDownloading, setIsDownloading] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(true);
   const [runMessage, setRunMessage] = useState("Ready when you are.");
-  const [workspaceNotice, setWorkspaceNotice] = useState("");
+  const [workspaceNotice, setWorkspaceNotice] = useState(initialWorkspace.notice);
 
   const selectedFileType = getFileType(activeFile);
   const lines = fileContents[activeFile].split("\n").length;
   const fileTree = buildFileTree(Object.keys(fileContents), folderPaths);
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  useEffect(() => {
+    if (!persistenceReady) return;
+
+    try {
+      window.localStorage.setItem(workspaceStorageKey(email), JSON.stringify({
+        version: 1,
+        files: fileContents,
+        folders: folderPaths,
+        activeFile,
+      }));
+      setWorkspaceNotice("Workspace saved in this browser.");
+    } catch (error) {
+      console.error("Could not save the workspace.", error);
+      setWorkspaceNotice("Workspace could not be saved in this browser.");
+    }
+  }, [activeFile, email, fileContents, folderPaths, persistenceReady]);
 
   function inviteCollaborator() {
     setWorkspaceNotice("Live invitations are available when a collaboration backend is connected.");
@@ -271,26 +421,24 @@ function Workspace({ email, onSignOut }) {
     setCreationError("");
   }
 
+  function toggleMobileSearch() {
+    if (mobileSearchOpen) {
+      setMobileSearchOpen(false);
+      setSearchQuery("");
+    } else {
+      setMobileSearchOpen(true);
+    }
+  }
+
   function createWorkspaceItem(event) {
     event.preventDefault();
     const path = newItemName.trim();
-    const segments = path.split("/");
-    if (
-      !path ||
-      path.startsWith("/") ||
-      path.includes("\\") ||
-      segments.some((segment) => (
-        !segment ||
-        segment === "." ||
-        segment === ".." ||
-        !/^[A-Za-z0-9._+-]+$/.test(segment)
-      ))
-    ) {
+    if (!isValidWorkspacePath(path)) {
       setCreationError("Use a relative path with letters, numbers, dots, dashes, or underscores.");
       return;
     }
 
-    const normalizedPath = segments.join("/");
+    const normalizedPath = path.split("/").join("/");
     const existingFolders = new Set(folderPaths.map((folderPath) => folderPath.toLowerCase()));
     Object.keys(fileContents).forEach((filePath) => {
       getFolderPathsForPath(filePath).forEach((folderPath) => existingFolders.add(folderPath.toLowerCase()));
@@ -320,29 +468,196 @@ function Workspace({ email, onSignOut }) {
     if (creationType === "file") {
       setFileContents((current) => ({ ...current, [normalizedPath]: "" }));
       setActiveFile(normalizedPath);
+      setSelectedItem({ type: "file", path: normalizedPath });
+    } else {
+      setSelectedItem({ type: "folder", path: normalizedPath });
     }
 
     setCreationType("");
     setNewItemName("");
     setCreationError("");
+    setSearchQuery("");
+    setMobileSearchOpen(false);
   }
 
-  function renderFolderContents(folder, depth = 0) {
+  function beginRename() {
+    if (!selectedItem) return;
+    setNewItemName(selectedItem.path);
+    setCreationError("");
+    setRenameTarget(selectedItem);
+  }
+
+  function renameWorkspaceItem(event) {
+    event.preventDefault();
+    if (!renameTarget) return;
+
+    const nextPath = newItemName.trim();
+    if (!isValidWorkspacePath(nextPath)) {
+      setCreationError("Use a relative path with letters, numbers, dots, dashes, or underscores.");
+      return;
+    }
+
+    const previousPath = renameTarget.path;
+    if (nextPath.toLowerCase() === previousPath.toLowerCase()) {
+      setRenameTarget(null);
+      setCreationError("");
+      return;
+    }
+
+    const previousPrefix = `${previousPath}/`;
+    if (
+      renameTarget.type === "folder" &&
+      nextPath.toLowerCase().startsWith(previousPrefix.toLowerCase())
+    ) {
+      setCreationError("A folder cannot be moved inside itself.");
+      return;
+    }
+
+    const isWithinTarget = (path) => (
+      renameTarget.type === "file"
+        ? path === previousPath
+        : path === previousPath || path.startsWith(previousPrefix)
+    );
+    const renamePath = (path) => (
+      path === previousPath
+        ? nextPath
+        : `${nextPath}${path.slice(previousPath.length)}`
+    );
+    const nextFiles = Object.fromEntries(
+      Object.entries(fileContents).map(([path, content]) => [
+        isWithinTarget(path) ? renamePath(path) : path,
+        content,
+      ]),
+    );
+    const renamedFolders = folderPaths.map((path) => (
+      isWithinTarget(path) ? renamePath(path) : path
+    ));
+    const existingFolderKeys = new Set(
+      folderPaths.filter((path) => !isWithinTarget(path)).map((path) => path.toLowerCase()),
+    );
+    const nextFolders = mergeFolderPaths(Object.keys(nextFiles), renamedFolders);
+    const fileKeys = Object.keys(nextFiles).map((path) => path.toLowerCase());
+    const folderKeys = nextFolders.map((path) => path.toLowerCase());
+    const folderCollision = folderPaths.some((path) => (
+      isWithinTarget(path) && existingFolderKeys.has(renamePath(path).toLowerCase())
+    ));
+
+    if (
+      new Set(fileKeys).size !== fileKeys.length ||
+      folderCollision ||
+      fileKeys.some((path) => folderKeys.includes(path))
+    ) {
+      setCreationError("A file or folder with that path already exists.");
+      return;
+    }
+
+    const nextActiveFile = isWithinTarget(activeFile) ? renamePath(activeFile) : activeFile;
+    setFileContents(nextFiles);
+    setFolderPaths(nextFolders);
+    setActiveFile(nextActiveFile);
+    setSelectedItem({ type: renameTarget.type, path: nextPath });
+    setExpandedFolders((current) => new Set([
+      ...current,
+      ...getFolderPathsForPath(nextPath, renameTarget.type === "folder"),
+    ]));
+    setRenameTarget(null);
+    setCreationError("");
+    setSearchQuery("");
+    setMobileSearchOpen(false);
+  }
+
+  function beginDelete() {
+    if (selectedItem) setDeleteTarget(selectedItem);
+  }
+
+  function deleteSelectedItem() {
+    if (!deleteTarget) return;
+
+    const matchesTarget = (path) => (
+      deleteTarget.type === "file"
+        ? path === deleteTarget.path
+        : path === deleteTarget.path || path.startsWith(`${deleteTarget.path}/`)
+    );
+    const nextFiles = Object.fromEntries(
+      Object.entries(fileContents).filter(([path]) => !matchesTarget(path)),
+    );
+
+    if (Object.keys(nextFiles).length === 0) {
+      setDeleteTarget(null);
+      setWorkspaceNotice("Keep at least one file in the workspace.");
+      return;
+    }
+
+    const nextFolders = folderPaths.filter((path) => !matchesTarget(path));
+    const nextActiveFile = Object.hasOwn(nextFiles, activeFile)
+      ? activeFile
+      : Object.keys(nextFiles)[0];
+    setFileContents(nextFiles);
+    setFolderPaths(nextFolders);
+    setActiveFile(nextActiveFile);
+    setSelectedItem({ type: "file", path: nextActiveFile });
+    setExpandedFolders((current) => new Set(
+      [...current].filter((path) => !matchesTarget(path)),
+    ));
+    setDeleteTarget(null);
+    setSearchQuery("");
+    setMobileSearchOpen(false);
+  }
+
+  async function downloadProject() {
+    setIsDownloading(true);
+    try {
+      const archive = new JSZip();
+      folderPaths.forEach((path) => archive.folder(path));
+      Object.entries(fileContents).forEach(([path, content]) => archive.file(path, content));
+      const blob = await archive.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const downloadLink = document.createElement("a");
+      downloadLink.href = url;
+      downloadLink.download = "codeshare-project.zip";
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      setWorkspaceNotice("Project archive downloaded.");
+    } catch (error) {
+      console.error("Could not create the project archive.", error);
+      setWorkspaceNotice("Project archive could not be created.");
+    } finally {
+      setIsDownloading(false);
+    }
+  }
+
+  function folderHasMatchingFiles(folder) {
+    return folder.files.some((file) => file.path.toLowerCase().includes(normalizedSearch)) ||
+      folder.folders.some(folderHasMatchingFiles);
+  }
+
+  function renderFolderContents(folder, depth = 0, parentMatches = false) {
     return (
       <>
-        {folder.folders.map((childFolder) => {
-          const isExpanded = expandedFolders.has(childFolder.path);
+        {folder.folders.filter((childFolder) => (
+          !normalizedSearch ||
+          parentMatches ||
+          childFolder.path.toLowerCase().includes(normalizedSearch) ||
+          folderHasMatchingFiles(childFolder)
+        )).map((childFolder) => {
+          const childMatches = parentMatches || childFolder.path.toLowerCase().includes(normalizedSearch);
+          const isExpanded = normalizedSearch || expandedFolders.has(childFolder.path);
           return (
             <div key={childFolder.path}>
               <button
                 aria-expanded={isExpanded}
-                className="folder-item"
-                onClick={() => setExpandedFolders((current) => {
-                  const next = new Set(current);
-                  if (next.has(childFolder.path)) next.delete(childFolder.path);
-                  else next.add(childFolder.path);
-                  return next;
-                })}
+                className={`folder-item${selectedItem?.type === "folder" && selectedItem.path === childFolder.path ? " selected" : ""}`}
+                onClick={() => {
+                  setSelectedItem({ type: "folder", path: childFolder.path });
+                  setExpandedFolders((current) => {
+                    const next = new Set(current);
+                    if (next.has(childFolder.path)) next.delete(childFolder.path);
+                    else next.add(childFolder.path);
+                    return next;
+                  });
+                }}
                 style={{ paddingLeft: `${14 + depth * 14}px` }}
                 type="button"
               >
@@ -350,17 +665,24 @@ function Workspace({ email, onSignOut }) {
                 <span className="folder-icon">▰</span>
                 <span>{childFolder.name}</span>
               </button>
-              {isExpanded && renderFolderContents(childFolder, depth + 1)}
+              {isExpanded && renderFolderContents(childFolder, depth + 1, childMatches)}
             </div>
           );
         })}
-        {folder.files.map((file) => {
+        {folder.files.filter((file) => (
+          !normalizedSearch || parentMatches || file.path.toLowerCase().includes(normalizedSearch)
+        )).map((file) => {
           const type = getFileType(file.path);
           return (
             <button
               className={`file-item${activeFile === file.path ? " active" : ""}`}
               key={file.path}
-              onClick={() => setActiveFile(file.path)}
+              onClick={() => {
+                setActiveFile(file.path);
+                setSelectedItem({ type: "file", path: file.path });
+                setMobileSearchOpen(false);
+                setSearchQuery("");
+              }}
               style={{ paddingLeft: `${42 + depth * 14}px` }}
               type="button"
             >
@@ -373,6 +695,12 @@ function Workspace({ email, onSignOut }) {
       </>
     );
   }
+
+  const deleteWouldRemoveLastFile = deleteTarget && Object.keys(fileContents).every((path) => (
+    deleteTarget.type === "file"
+      ? path === deleteTarget.path
+      : path === deleteTarget.path || path.startsWith(`${deleteTarget.path}/`)
+  ));
 
   return (
     <main className="workspace-shell">
@@ -409,7 +737,20 @@ function Workspace({ email, onSignOut }) {
             <div className="explorer-actions">
               <button aria-label="Add file" onClick={() => openCreationDialog("file")} title="Add file" type="button">+</button>
               <button aria-label="Add folder" onClick={() => openCreationDialog("folder")} title="Add folder" type="button">▰</button>
+              <button aria-label="Rename selected item" disabled={!selectedItem} onClick={beginRename} title="Rename selected item" type="button">✎</button>
+              <button aria-label="Delete selected item" disabled={!selectedItem} onClick={beginDelete} title="Delete selected item" type="button">×</button>
+              <button aria-label="Download project as ZIP" disabled={isDownloading} onClick={downloadProject} title="Download project as ZIP" type="button">⇩</button>
+              <button aria-label={mobileSearchOpen ? "Close file search" : "Search files"} className="explorer-search-toggle" onClick={toggleMobileSearch} title="Search files" type="button">⌕</button>
             </div>
+          </div>
+          <div className={`explorer-search${mobileSearchOpen ? " open" : ""}`}>
+            <input
+              aria-label="Search files"
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search files..."
+              type="search"
+              value={searchQuery}
+            />
           </div>
           <button className="project-folder" type="button">
             <span className="folder-caret">⌄</span>
@@ -431,7 +772,7 @@ function Workspace({ email, onSignOut }) {
             <div className="editor-tab active" key={activeFile}>
               <span className={`file-type file-type-${selectedFileType}`}>{getFileTypeLabel(selectedFileType)}</span>
               {activeFile.split("/").pop()}
-              <span className="tab-unsaved" title="Local demo changes are kept until you leave this page">●</span>
+              <span className="tab-unsaved" title="Changes are saved in this browser">●</span>
             </div>
             <div className="editor-tab-spacer" />
             <span className="branch-label"><span>⑂</span> main</span>
@@ -449,15 +790,21 @@ function Workspace({ email, onSignOut }) {
             <div className="line-numbers" aria-hidden="true">
               {Array.from({ length: lines }, (_, index) => <span key={index}>{index + 1}</span>)}
             </div>
-            <textarea
-              aria-label={`Edit ${activeFile}`}
-              autoCapitalize="off"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck="false"
-              value={fileContents[activeFile]}
-              onChange={(event) => setFileContents((current) => ({ ...current, [activeFile]: event.target.value }))}
-            />
+            <div className="editor-code-surface">
+              <pre aria-hidden="true" className="syntax-highlight"><code dangerouslySetInnerHTML={{
+                __html: getHighlightedCode(activeFile, fileContents[activeFile]),
+              }} /></pre>
+              <textarea
+                aria-label={`Edit ${activeFile}`}
+                autoCapitalize="off"
+                autoComplete="off"
+                autoCorrect="off"
+                className="code-input"
+                spellCheck="false"
+                value={fileContents[activeFile]}
+                onChange={(event) => setFileContents((current) => ({ ...current, [activeFile]: event.target.value }))}
+              />
+            </div>
           </div>
           {terminalOpen && (
             <section className="terminal-panel">
@@ -505,7 +852,7 @@ function Workspace({ email, onSignOut }) {
             <div className="activity-empty"><span>✧</span><p>Your team's activity will show up here.</p></div>
           </div>
           {workspaceNotice && <p className="workspace-notice" role="status">{workspaceNotice}</p>}
-          <div className="collab-sidebar-bottom"><span>⌘</span> All changes stay in this browser preview.</div>
+          <div className="collab-sidebar-bottom"><span>⌘</span> Workspace saved in this browser.</div>
         </aside>
       </div>
       <div className="workspace-actionbar">
@@ -529,6 +876,7 @@ function Workspace({ email, onSignOut }) {
             <input
               autoFocus
               id="workspace-item-name"
+              maxLength={240}
               onChange={(event) => {
                 setNewItemName(event.target.value);
                 setCreationError("");
@@ -536,13 +884,79 @@ function Workspace({ email, onSignOut }) {
               placeholder={creationType === "file" ? "src/App.jsx" : "src/components"}
               value={newItemName}
             />
-            <p className="workspace-dialog-hint">Use / to create nested folders. Items are kept in this browser preview.</p>
+            <p className="workspace-dialog-hint">Use / to create nested folders. Changes are saved in this browser.</p>
             {creationError && <p className="workspace-dialog-error" role="alert">{creationError}</p>}
             <div className="workspace-dialog-actions">
               <button onClick={() => setCreationType("")} type="button">Cancel</button>
               <button type="submit">Create {creationType}</button>
             </div>
           </form>
+        </div>
+      )}
+      {renameTarget && (
+        <div className="workspace-dialog-backdrop">
+          <form
+            aria-labelledby="rename-dialog-title"
+            className="workspace-dialog"
+            onSubmit={renameWorkspaceItem}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="workspace-dialog-heading">
+              <h2 id="rename-dialog-title">Rename {renameTarget.type}</h2>
+              <button aria-label="Close dialog" onClick={() => setRenameTarget(null)} type="button">×</button>
+            </div>
+            <label htmlFor="rename-item-name">New path</label>
+            <input
+              autoFocus
+              id="rename-item-name"
+              maxLength={240}
+              onChange={(event) => {
+                setNewItemName(event.target.value);
+                setCreationError("");
+              }}
+              value={newItemName}
+            />
+            <p className="workspace-dialog-hint">Renaming a folder also renames its contents.</p>
+            {creationError && <p className="workspace-dialog-error" role="alert">{creationError}</p>}
+            <div className="workspace-dialog-actions">
+              <button onClick={() => setRenameTarget(null)} type="button">Cancel</button>
+              <button type="submit">Save name</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {deleteTarget && (
+        <div className="workspace-dialog-backdrop">
+          <section
+            aria-labelledby="delete-dialog-title"
+            aria-modal="true"
+            className="workspace-dialog"
+            role="alertdialog"
+          >
+            <div className="workspace-dialog-heading">
+              <h2 id="delete-dialog-title">Delete {deleteTarget.type}?</h2>
+              <button aria-label="Close dialog" onClick={() => setDeleteTarget(null)} type="button">×</button>
+            </div>
+            <p className="workspace-dialog-hint">
+              Delete <b>{deleteTarget.path}</b>
+              {deleteTarget.type === "folder" ? " and everything inside it" : ""}?
+            </p>
+            {deleteWouldRemoveLastFile && (
+              <p className="workspace-dialog-error">At least one file must remain in the workspace.</p>
+            )}
+            <div className="workspace-dialog-actions">
+              <button onClick={() => setDeleteTarget(null)} type="button">Cancel</button>
+              <button
+                className="danger-action"
+                disabled={Boolean(deleteWouldRemoveLastFile)}
+                onClick={deleteSelectedItem}
+                type="button"
+              >
+                Delete
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </main>

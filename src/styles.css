@@ -1141,6 +1141,34 @@ h1 span {
   color: #f5f4fb;
 }
 
+.explorer-actions button:disabled {
+  cursor: not-allowed;
+  opacity: .4;
+}
+
+.explorer-search {
+  padding: 0 12px 8px;
+}
+
+.explorer-search-toggle {
+  display: none;
+}
+
+.explorer-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #30313f;
+  border-radius: 5px;
+  background: #11121b;
+  color: #e4e1ed;
+  font-size: 10px;
+}
+
+.explorer-search input::placeholder {
+  color: #777686;
+}
+
 .project-folder {
   display: flex;
   height: 32px;
@@ -1192,6 +1220,11 @@ h1 span {
 .folder-item:hover {
   background: #20212d;
   color: #e4e1ed;
+}
+
+.folder-item.selected {
+  background: #292637;
+  color: #edeaf7;
 }
 
 .file-item {
@@ -1333,6 +1366,17 @@ h1 span {
   border-color: #8c75e8;
   background: #755dd0;
   color: #fff;
+}
+
+.workspace-dialog-actions .danger-action {
+  border-color: #8d424b;
+  background: #7c343e;
+  color: #fff;
+}
+
+.workspace-dialog-actions button:disabled {
+  cursor: not-allowed;
+  opacity: .5;
 }
 
 .workspace-dialog-actions button:hover {
@@ -1514,6 +1558,93 @@ h1 span {
 }
 
 .code-editor textarea:focus-visible {
+  outline: 0;
+}
+
+.editor-code-surface {
+  position: relative;
+  min-width: 480px;
+  min-height: 100%;
+  flex: 1;
+}
+
+.syntax-highlight {
+  min-height: 100%;
+  margin: 0;
+  overflow: visible;
+  padding: 0 20px 20px 0;
+  color: #d5d3e2;
+  font-family: "DM Mono", monospace;
+  font-size: 11px;
+  line-height: 22px;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.syntax-highlight code {
+  font: inherit;
+}
+
+.syntax-highlight .hljs-comment,
+.syntax-highlight .hljs-quote {
+  color: #777b91;
+  font-style: italic;
+}
+
+.syntax-highlight .hljs-keyword,
+.syntax-highlight .hljs-literal,
+.syntax-highlight .hljs-selector-tag {
+  color: #c792ea;
+}
+
+.syntax-highlight .hljs-string,
+.syntax-highlight .hljs-doctag {
+  color: #c3e88d;
+}
+
+.syntax-highlight .hljs-number,
+.syntax-highlight .hljs-attr {
+  color: #f78c6c;
+}
+
+.syntax-highlight .hljs-title,
+.syntax-highlight .hljs-built_in,
+.syntax-highlight .hljs-type {
+  color: #82aaff;
+}
+
+.syntax-highlight .hljs-variable,
+.syntax-highlight .hljs-property,
+.syntax-highlight .hljs-attribute {
+  color: #f07178;
+}
+
+.code-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  resize: none;
+  overflow: hidden;
+  padding: 0 20px 20px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: #b49bff;
+  font-family: "DM Mono", monospace;
+  font-size: 11px;
+  line-height: 22px;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.code-input::selection {
+  background: rgba(156, 131, 255, .28);
+}
+
+.code-input:focus-visible {
   outline: 0;
 }
 
@@ -1922,14 +2053,54 @@ h1 span {
   }
 
   .explorer-actions {
-    gap: 1px;
+    display: grid;
+    grid-template-columns: repeat(3, 16px);
+    gap: 0;
   }
 
   .explorer-actions button {
-    width: 19px;
-    height: 24px;
+    width: 16px;
+    height: 18px;
     padding: 0;
-    font-size: 14px;
+    font-size: 11px;
+  }
+
+  .explorer-search {
+    display: none;
+  }
+
+  .explorer-search.open {
+    display: block;
+  }
+
+  .explorer-search-toggle {
+    display: grid;
+  }
+
+  .workspace-main {
+    position: relative;
+  }
+
+  .file-sidebar:focus-within {
+    position: absolute;
+    z-index: 5;
+    inset: 0 auto 0 0;
+    width: 220px;
+    box-shadow: 12px 0 28px rgba(0, 0, 0, .35);
+  }
+
+  .file-sidebar:focus-within .sidebar-heading {
+    justify-content: space-between;
+    padding: 0 12px;
+  }
+
+  .file-sidebar:focus-within .sidebar-heading > span,
+  .file-sidebar:focus-within .project-folder > span,
+  .file-sidebar:focus-within .folder-item > span,
+  .file-sidebar:focus-within .file-item > span:not(.file-type),
+  .file-sidebar:focus-within .sidebar-user-details,
+  .file-sidebar:focus-within .sidebar-online {
+    display: inline;
   }
 
   .project-folder {
