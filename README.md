@@ -1,4 +1,4 @@
-# PairSpace
+# CodeShare
 
 A responsive React frontend for a real-time collaborative coding platform. Sign in to open a starter coding workspace with editable sample files, a terminal panel, project navigation, and collaboration UI. Authentication, live sessions, code execution, and persistence are not connected to a backend yet.
 
