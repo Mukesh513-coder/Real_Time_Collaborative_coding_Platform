@@ -23,6 +23,14 @@ npm run build
 npm run preview
 ```
 
+## Deploy on Railway
+
+1. Push this repository to GitHub and create a Railway project from the repository.
+2. Railway detects the Node.js app, builds it with `npm run build`, and starts the production static server with `npm start`.
+3. In the Railway service settings, set the health-check path to `/health` and generate a public domain.
+
+The Railway Free plan currently includes $5 of monthly usage credits, one project, and up to three services. Services may sleep after inactivity and wake on a new request; custom domains are not included on the Free plan. Check [Railway pricing](https://railway.com/pricing) for current limits. This frontend uses browser-local storage and simulated sign-in; deploying it does not add real authentication, shared live editing, or a database.
+
 ## Project files
 
 | File | Details |
@@ -34,6 +42,7 @@ npm run preview
 | `package.json` | Project metadata, React/Vite, syntax highlighting, code parsing, diff, and ZIP dependencies, plus npm scripts for development, production builds, and preview. |
 | `package-lock.json` | Exact dependency versions for repeatable npm installs. |
 | `vite.config.js` | Vite configuration with the official React plugin. |
+| `server.js` | Serves the production build, provides SPA route fallback and a Railway health-check endpoint, and listens on Railway's `PORT`. |
 | `src/main.jsx` | React entry point; mounts the app and imports the global stylesheet. |
 | `src/App.jsx` | Login and account-creation form, post-login coding workspace, local persistence, nested file/folder management, file search, syntax highlighting, checkpoints and diffs, pair timer, code-health checks, pinned review notes, ZIP downloads, and collaboration UI. |
 | `src/styles.css` | Responsive login and coding workspace layouts, explorer controls, editor highlighting, health and pair panels, history and review-note dialogs, focus styles, and mobile breakpoints. |
